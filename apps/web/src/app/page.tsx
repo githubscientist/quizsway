@@ -21,7 +21,12 @@ type Attempt = {
   explanation: string | null;
 };
 
-type FeedItem = { quiz: Quiz; attempt: Attempt | null };
+type FeedItem = {
+  quiz: Quiz;
+  attempt: Attempt | null;
+  likeCount: number;
+  likedByMe: boolean;
+};
 type FeedResponse = { items: FeedItem[]; nextCursor: string | null };
 type Filter = "all" | "unattempted" | "completed" | "incorrect";
 type FeedScope = "all" | "following";
@@ -100,6 +105,8 @@ export default function Home() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [busyQuizId, setBusyQuizId] = useState<string | null>(null);
   const [quizErrors, setQuizErrors] = useState<Record<string, string>>({});
+  const [likeBusyId, setLikeBusyId] = useState<string | null>(null);
+  const [likeErrors, setLikeErrors] = useState<Record<string, string>>({});
   const [progress, setProgress] = useState<{ uid: string; data: Progress } | null>(null);
   const [progressError, setProgressError] = useState("");
   const [progressVersion, setProgressVersion] = useState(0);
@@ -420,6 +427,40 @@ export default function Home() {
     }
   }
 
+  async function toggleLike(item: FeedItem) {
+    if (!user || !API_BASE_URL || likeBusyId) return;
+    const uid = user.uid;
+    setLikeBusyId(item.quiz.id);
+    setLikeErrors((previous) => ({ ...previous, [item.quiz.id]: "" }));
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`${API_BASE_URL}/quizzes/${item.quiz.id}/like`, {
+        method: item.likedByMe ? "DELETE" : "PUT",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error("Could not update your like. Please retry.");
+      const state = (await response.json()) as { liked: boolean; likeCount: number };
+      if (currentUser.current !== uid) return;
+      setFeed((previous) => previous?.owner === uid
+        ? {
+            ...previous,
+            items: previous.items.map((feedItem) => feedItem.quiz.id === item.quiz.id
+              ? { ...feedItem, likedByMe: state.liked, likeCount: state.likeCount }
+              : feedItem),
+          }
+        : previous);
+    } catch (error) {
+      if (currentUser.current === uid) {
+        setLikeErrors((previous) => ({
+          ...previous,
+          [item.quiz.id]: error instanceof Error ? error.message : "Could not update your like.",
+        }));
+      }
+    } finally {
+      setLikeBusyId(null);
+    }
+  }
+
   return (
     <main className="page-shell">
       <SiteHeader />
@@ -551,7 +592,9 @@ export default function Home() {
               : "No questions in this filter yet."}</p>
           ) : null}
           <div className="feed-list">
-            {visibleFeed?.items.map(({ quiz, attempt }) => (
+            {visibleFeed?.items.map((item) => {
+              const { quiz, attempt } = item;
+              return (
               <article aria-labelledby={`quiz-${quiz.id}`} className="question-card" key={quiz.id}>
                 <div className="card-topline">
                   <span className="topic-label">{quiz.isDemo ? "SAMPLE QUESTION" : "PRACTICE"}</span>
@@ -585,8 +628,25 @@ export default function Home() {
                       : "Sign in to record an answer."}
                   </p>
                 )}
+                <div className="filter-list" aria-label={`Quiz actions for ${quiz.stem}`}>
+                  <button
+                    type="button"
+                    disabled={!user || Boolean(likeBusyId)}
+                    aria-pressed={item.likedByMe}
+                    onClick={() => void toggleLike(item)}
+                  >
+                    {likeBusyId === quiz.id ? "Saving..." : item.likedByMe ? "Unlike" : "Like"}
+                    {" · "}{item.likeCount}
+                  </button>
+                </div>
+                {likeErrors[quiz.id] ? (
+                  <p className="preview-note auth-error" role="alert">{likeErrors[quiz.id]}</p>
+                ) : !user ? (
+                  <p className="preview-note"><Link href="/signin">Sign in</Link> to like this quiz.</p>
+                ) : null}
               </article>
-            ))}
+              );
+            })}
           </div>
           {visibleFeed?.nextCursor ? (
             <button className="load-more" type="button" disabled={loadingMore} onClick={() => void loadMore()}>

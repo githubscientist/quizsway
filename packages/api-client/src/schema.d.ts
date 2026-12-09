@@ -261,6 +261,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/quizzes/{quiz_id}/like": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Like Quiz */
+        put: operations["like_quiz_v1_quizzes__quiz_id__like_put"];
+        post?: never;
+        /** Unlike Quiz */
+        delete: operations["unlike_quiz_v1_quizzes__quiz_id__like_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/topics": {
         parameters: {
             query?: never;
@@ -394,6 +412,10 @@ export interface components {
         /** FeedItem */
         FeedItem: {
             attempt: components["schemas"]["AttemptResponse"] | null;
+            /** Likecount */
+            likeCount: number;
+            /** Likedbyme */
+            likedByMe: boolean;
             quiz: components["schemas"]["QuizResponse"];
         };
         /** FeedResponse */
@@ -426,6 +448,13 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** LikeResponse */
+        LikeResponse: {
+            /** Likecount */
+            likeCount: number;
+            /** Liked */
+            liked: boolean;
         };
         /** NodeProgress */
         NodeProgress: {
@@ -1120,6 +1149,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AttemptResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    like_quiz_v1_quizzes__quiz_id__like_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                quiz_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LikeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unlike_quiz_v1_quizzes__quiz_id__like_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                quiz_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LikeResponse"];
                 };
             };
             /** @description Validation Error */

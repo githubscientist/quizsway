@@ -26,6 +26,7 @@ from app.models import (
     QuestionTopic,
     QuestionVersion,
     Quiz,
+    QuizLike,
     SyllabusNode,
     SyllabusVersion,
     Topic,
@@ -88,6 +89,48 @@ def test_public_quiz_is_linked_and_does_not_expose_answers(quiz_client):
     assert "explanation" not in response.json()
     assert "answer" not in str(response.json()).lower()
     assert client.get(f"/v1/quizzes/{uuid.uuid4()}").status_code == 404
+
+
+def test_quiz_likes_are_private_idempotent_and_counted(quiz_client):
+    client, quiz_id, _ = quiz_client
+    anonymous = client.get("/v1/feed").json()["items"][0]
+    assert anonymous["likeCount"] == 0
+    assert anonymous["likedByMe"] is False
+    app.dependency_overrides.pop(require_firebase_user)
+    assert client.put(f"/v1/quizzes/{quiz_id}/like").status_code == 401
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "test-user"}
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "test-user"}
+
+    liked = client.put(f"/v1/quizzes/{quiz_id}/like")
+    assert liked.status_code == 200
+    assert liked.headers["cache-control"] == "private, no-store"
+    assert liked.json() == {"liked": True, "likeCount": 1}
+    assert client.put(f"/v1/quizzes/{quiz_id}/like").json() == {
+        "liked": True, "likeCount": 1,
+    }
+    assert client.get("/v1/feed").json()["items"][0]["likedByMe"] is True
+
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "other-user"}
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "other-user"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    assert client.get("/v1/feed").json()["items"][0]["likedByMe"] is False
+    assert client.put(f"/v1/quizzes/{quiz_id}/like").json() == {
+        "liked": True, "likeCount": 2,
+    }
+
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "test-user"}
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "test-user"}
+    unliked = client.delete(f"/v1/quizzes/{quiz_id}/like")
+    assert unliked.status_code == 200
+    assert unliked.headers["cache-control"] == "private, no-store"
+    assert unliked.json() == {"liked": False, "likeCount": 1}
+    assert client.delete(f"/v1/quizzes/{quiz_id}/like").json() == {
+        "liked": False, "likeCount": 1,
+    }
+
+    with Session(get_engine(settings.database_url)) as session:
+        assert session.query(QuizLike).count() == 1
+    assert client.put(f"/v1/quizzes/{uuid.uuid4()}/like").status_code == 404
 
 
 def test_attempt_persists_and_retries_are_safe(quiz_client):

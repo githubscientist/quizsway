@@ -95,6 +95,18 @@ class Quiz(Base):
     )
 
 
+class QuizLike(Base):
+    __tablename__ = "quiz_likes"
+    __table_args__ = (Index("ix_quiz_likes_quiz_id", "quiz_id"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    quiz_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("quizzes.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
 class QuizAttempt(Base):
     __tablename__ = "quiz_attempts"
     __table_args__ = (

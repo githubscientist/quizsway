@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pydantic import BaseModel
-from sqlalchemy import and_, case, exists, func, or_, select
+from sqlalchemy import and_, case, exists, func, literal, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.quizzes import (
@@ -24,6 +24,7 @@ from app.models import (
     QuestionVersion,
     Quiz,
     QuizAttempt,
+    QuizLike,
     Topic,
     UserTopic,
 )
@@ -34,6 +35,8 @@ router = APIRouter(tags=["feed"])
 class FeedItem(BaseModel):
     quiz: QuizResponse
     attempt: Optional[AttemptResponse]
+    likeCount: int
+    likedByMe: bool
 
 
 class FeedResponse(BaseModel):
@@ -136,8 +139,17 @@ def get_feed(
             QuizAttempt.status == "GRADED",
         )
         phase = case((QuizAttempt.id.is_(None), 0), else_=1)
+        like_count = select(func.count()).select_from(QuizLike).where(
+            QuizLike.quiz_id == Quiz.id
+        ).correlate(Quiz).scalar_subquery()
+        liked_by_user = (
+            exists(select(QuizLike.user_id).where(
+                QuizLike.quiz_id == Quiz.id, QuizLike.user_id == user.id,
+            ))
+            if user is not None else literal(False)
+        )
         query = (
-            select(Quiz, QuestionVersion, QuizAttempt, phase)
+            select(Quiz, QuestionVersion, QuizAttempt, phase, like_count, liked_by_user)
             .join(QuestionVersion, Quiz.question_version_id == QuestionVersion.id)
             .outerjoin(QuizAttempt, join_condition)
             .where(public_question_condition())
@@ -163,8 +175,10 @@ def get_feed(
             FeedItem(
                 quiz=quiz_response(quiz, question),
                 attempt=result_for(attempt, question, False) if attempt is not None else None,
+                likeCount=like_count,
+                likedByMe=liked_by_user,
             )
-            for quiz, question, attempt, _ in page
+            for quiz, question, attempt, _, like_count, liked_by_user in page
         ]
         next_cursor = f"{page[-1][3]}:{page[-1][0].id}" if len(rows) > limit else None
         if next_cursor and version is not None:

@@ -252,13 +252,23 @@
               }
             ]
           },
+          "likeCount": {
+            "title": "Likecount",
+            "type": "integer"
+          },
+          "likedByMe": {
+            "title": "Likedbyme",
+            "type": "boolean"
+          },
           "quiz": {
             "$ref": "#/components/schemas/QuizResponse"
           }
         },
         "required": [
           "quiz",
-          "attempt"
+          "attempt",
+          "likeCount",
+          "likedByMe"
         ],
         "title": "FeedItem",
         "type": "object"
@@ -364,6 +374,24 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "LikeResponse": {
+        "properties": {
+          "likeCount": {
+            "title": "Likecount",
+            "type": "integer"
+          },
+          "liked": {
+            "title": "Liked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "liked",
+          "likeCount"
+        ],
+        "title": "LikeResponse",
         "type": "object"
       },
       "NodeProgress": {
@@ -1741,6 +1769,122 @@
         "summary": "Submit Attempt",
         "tags": [
           "quizzes"
+        ]
+      }
+    },
+    "/v1/quizzes/{quiz_id}/like": {
+      "delete": {
+        "operationId": "unlike_quiz_v1_quizzes__quiz_id__like_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quiz_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quiz Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LikeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unlike Quiz",
+        "tags": [
+          "social"
+        ]
+      },
+      "put": {
+        "operationId": "like_quiz_v1_quizzes__quiz_id__like_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quiz_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quiz Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LikeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Like Quiz",
+        "tags": [
+          "social"
         ]
       }
     },
