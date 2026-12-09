@@ -988,7 +988,8 @@
               "enum": [
                 "all",
                 "unattempted",
-                "completed"
+                "completed",
+                "incorrect"
               ],
               "title": "Mode",
               "type": "string"

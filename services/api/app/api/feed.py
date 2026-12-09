@@ -45,7 +45,7 @@ def optional_firebase_user(
 @router.get("/feed", response_model=FeedResponse)
 def get_feed(
     response: Response,
-    mode: Literal["all", "unattempted", "completed"] = "all",
+    mode: Literal["all", "unattempted", "completed", "incorrect"] = "all",
     examCycleId: Optional[UUID] = None,
     nodeId: Optional[UUID] = None,
     limit: int = Query(default=20, ge=1, le=50),
@@ -124,6 +124,8 @@ def get_feed(
             query = query.where(QuizAttempt.id.is_(None))
         elif mode == "completed":
             query = query.where(QuizAttempt.id.is_not(None))
+        elif mode == "incorrect":
+            query = query.where(QuizAttempt.is_correct.is_(False))
         if cursor_id is not None:
             query = query.where(or_(
                 phase > cursor_phase,

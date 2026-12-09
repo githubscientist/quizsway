@@ -550,6 +550,39 @@ def test_exam_progress_counts_unmapped_topics_and_shared_attempts_privately(syll
     assert client.get(f"/v1/me/exams/{cycles[0]}/dashboard").json()["firstAttempts"] == 0
 
 
+def test_incorrect_feed_is_private_and_respects_exam_and_topic(syllabus_data):
+    client, cycles, _, nodes, _ = syllabus_data
+    assert client.get("/v1/feed?mode=incorrect").status_code == 401
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "test-user"}
+    for index, (node, option) in enumerate(((nodes[0], "b"), (nodes[1], "a"))):
+        feed = client.get("/v1/feed", params={
+            "examCycleId": str(cycles[0]), "nodeId": str(node),
+        }).json()
+        quiz = feed["items"][0]["quiz"]
+        response = client.post(f"/v1/quizzes/{quiz['id']}/attempt", json={
+            "questionVersionId": quiz["questionVersionId"], "optionId": option,
+            "idempotencyKey": f"incorrect-filter-{index}",
+        })
+        assert response.status_code == 200
+    result = client.get("/v1/feed", params={
+        "examCycleId": str(cycles[0]), "mode": "incorrect",
+    })
+    assert result.headers["cache-control"] == "private, no-store"
+    assert len(result.json()["items"]) == 1
+    assert result.json()["items"][0]["attempt"]["correct"] is False
+    assert len(client.get("/v1/feed?mode=incorrect").json()["items"]) == 2
+    assert client.get("/v1/feed", params={
+        "examCycleId": str(cycles[0]), "nodeId": str(nodes[1]), "mode": "incorrect",
+    }).json()["items"] == []
+    assert len(client.get("/v1/feed", params={
+        "examCycleId": str(cycles[1]), "mode": "incorrect",
+    }).json()["items"]) == 1
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "other-user"}
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "other-user"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    assert client.get("/v1/feed?mode=incorrect").json()["items"] == []
+
+
 def test_syllabus_approval_and_single_current_version_are_enforced(syllabus_data):
     _, cycles, _, _, _ = syllabus_data
     now = datetime.now(timezone.utc)

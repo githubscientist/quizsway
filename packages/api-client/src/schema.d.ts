@@ -662,7 +662,7 @@ export interface operations {
     get_feed_v1_feed_get: {
         parameters: {
             query?: {
-                mode?: "all" | "unattempted" | "completed";
+                mode?: "all" | "unattempted" | "completed" | "incorrect";
                 examCycleId?: string | null;
                 nodeId?: string | null;
                 limit?: number;

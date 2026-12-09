@@ -85,7 +85,9 @@ uv run python -m scripts.seed
 ```
 
 The feed at `GET /v1/feed` returns public questions; signed-in users can filter
-all, unattempted, or completed questions and see their own saved results.
+all, unattempted, completed, or incorrect-first-answer questions and see their
+own saved results. The incorrect filter supports exam and topic selections; it
+does not yet offer revision attempts.
 `GET /v1/me/progress` returns private all-time first-attempt counts and
 accuracy, including demo attempts. The quiz records one first attempt per user
 and question version. It restores that result after a refresh; subsequent

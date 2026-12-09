@@ -23,7 +23,7 @@ type Attempt = {
 
 type FeedItem = { quiz: Quiz; attempt: Attempt | null };
 type FeedResponse = { items: FeedItem[]; nextCursor: string | null };
-type Filter = "all" | "unattempted" | "completed";
+type Filter = "all" | "unattempted" | "completed" | "incorrect";
 type FeedState = FeedResponse & {
   owner: string | null; filter: Filter; cycleId: string; nodeId: string;
 };
@@ -67,6 +67,7 @@ const filters: Array<{ value: Filter; label: string }> = [
   { value: "all", label: "All" },
   { value: "unattempted", label: "Unattempted" },
   { value: "completed", label: "Completed" },
+  { value: "incorrect", label: "Incorrect" },
 ];
 
 export default function Home() {
@@ -504,6 +505,9 @@ export default function Home() {
           {!user && !loading ? (
             <p className="feed-hint"><Link href="/signin">Sign in</Link> to answer and filter your progress.</p>
           ) : null}
+          {effectiveFilter === "incorrect" ? (
+            <p className="feed-hint">Review incorrect first answers. Revision attempts are not available yet.</p>
+          ) : null}
           {user && !accountReady && account.uid === user.uid && account.error ? (
             <div className="feed-message" role="alert">
               <p>{account.error}</p>
@@ -523,7 +527,9 @@ export default function Home() {
             </div>
           ) : null}
           {!feedLoading && visibleFeed?.items.length === 0 && !feedError ? (
-            <p className="feed-message">No questions in this filter yet.</p>
+            <p className="feed-message">{effectiveFilter === "incorrect"
+              ? "No incorrect first answers in this selection."
+              : "No questions in this filter yet."}</p>
           ) : null}
           <div className="feed-list">
             {visibleFeed?.items.map(({ quiz, attempt }) => (
