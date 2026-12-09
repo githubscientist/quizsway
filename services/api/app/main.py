@@ -7,6 +7,7 @@ from app.api.health import router as health_router
 from app.api.me import router as me_router
 from app.api.quizzes import router as quizzes_router
 from app.api.syllabuses import router as syllabuses_router
+from app.api.topics import router as topics_router
 
 app = FastAPI(
     title="Social Quiz API",
@@ -26,4 +27,5 @@ app.include_router(feed_router, prefix="/v1")
 app.include_router(me_router, prefix="/v1")
 app.include_router(quizzes_router, prefix="/v1")
 app.include_router(syllabuses_router, prefix="/v1")
+app.include_router(topics_router, prefix="/v1")
 

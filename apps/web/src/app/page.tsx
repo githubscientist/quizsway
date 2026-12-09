@@ -24,8 +24,9 @@ type Attempt = {
 type FeedItem = { quiz: Quiz; attempt: Attempt | null };
 type FeedResponse = { items: FeedItem[]; nextCursor: string | null };
 type Filter = "all" | "unattempted" | "completed" | "incorrect";
+type FeedScope = "all" | "following";
 type FeedState = FeedResponse & {
-  owner: string | null; filter: Filter; cycleId: string; nodeId: string;
+  owner: string | null; filter: Filter; scope: FeedScope; cycleId: string; nodeId: string;
 };
 type Progress = {
   firstAttempts: number;
@@ -77,6 +78,7 @@ export default function Home() {
   });
   const [accountRetry, setAccountRetry] = useState(0);
   const [filter, setFilter] = useState<Filter>("all");
+  const [scope, setScope] = useState<FeedScope>("all");
   const [examChoices, setExamChoices] = useState<ExamChoice[]>([]);
   const [examError, setExamError] = useState("");
   const [examRetry, setExamRetry] = useState(0);
@@ -110,13 +112,14 @@ export default function Home() {
 
   const owner = user?.uid ?? null;
   const effectiveFilter = user ? filter : "all";
+  const effectiveScope = user ? scope : "all";
   const currentFilter = useRef<Filter>(effectiveFilter);
   currentFilter.current = effectiveFilter;
   const accountReady = !user || (account.uid === user.uid && account.ready);
   const currentSyllabus = syllabus?.cycleId === cycleId ? syllabus.data : null;
   const syllabusReady = !cycleId || syllabus?.cycleId === cycleId;
   const visibleFeed = feed?.owner === owner && feed.filter === effectiveFilter
-    && feed.cycleId === cycleId && feed.nodeId === nodeId ? feed : null;
+    && feed.scope === effectiveScope && feed.cycleId === cycleId && feed.nodeId === nodeId ? feed : null;
   const visibleProgress = progress?.uid === owner ? progress.data : null;
   const visibleExamProgress = examProgress?.uid === owner && examProgress.cycleId === cycleId
     && examProgress.data.syllabusVersionId === currentSyllabus?.id ? examProgress.data : null;
@@ -244,6 +247,7 @@ export default function Home() {
           ? { Authorization: `Bearer ${await user.getIdToken()}` }
           : {};
         const query = new URLSearchParams({ mode: effectiveFilter });
+        if (effectiveScope === "following") query.set("scope", "following");
         if (cycleId) query.set("examCycleId", cycleId);
         if (nodeId) query.set("nodeId", nodeId);
         const response = await fetch(`${base}/feed?${query}`, {
@@ -252,7 +256,7 @@ export default function Home() {
         if (!response.ok) throw new Error("Could not load practice questions. Please retry.");
         const data = (await response.json()) as FeedResponse;
         if (!controller.signal.aborted && feedGeneration.current === generation) {
-          setFeed({ ...data, owner, filter: effectiveFilter, cycleId, nodeId });
+          setFeed({ ...data, owner, filter: effectiveFilter, scope: effectiveScope, cycleId, nodeId });
         }
       } catch (error) {
         if (!controller.signal.aborted) {
@@ -267,7 +271,7 @@ export default function Home() {
       controller.abort();
       feedGeneration.current++;
     };
-  }, [loading, user, owner, accountReady, effectiveFilter, feedRetry,
+  }, [loading, user, owner, accountReady, effectiveFilter, effectiveScope, feedRetry,
     cycleId, nodeId, syllabusReady, currentSyllabus]);
 
   useEffect(() => {
@@ -337,6 +341,7 @@ export default function Home() {
         ? { Authorization: `Bearer ${await user.getIdToken()}` }
         : {};
       const query = new URLSearchParams({ mode: effectiveFilter, cursor: visibleFeed.nextCursor });
+      if (effectiveScope === "following") query.set("scope", "following");
       if (cycleId) query.set("examCycleId", cycleId);
       if (nodeId) query.set("nodeId", nodeId);
       const response = await fetch(`${API_BASE_URL}/feed?${query}`, {
@@ -433,6 +438,18 @@ export default function Home() {
               <p className="eyebrow">YOUR PRACTICE</p>
               <h2 id="practice-title">Knowledge feed</h2>
             </div>
+            <div className="filter-list" aria-label="Choose feed">
+              <button type="button" aria-pressed={effectiveScope === "all"} onClick={() => setScope("all")}>
+                All quizzes
+              </button>
+              <button type="button" aria-pressed={effectiveScope === "following"} disabled={!user}
+                onClick={() => setScope("following")}>
+                Following
+              </button>
+            </div>
+            <p className="feed-hint">Following shows quizzes from your followed topics.{" "}
+              <Link href="/topics">Explore topics</Link>.
+            </p>
           </div>
           <div className="practice-selectors">
             <label>
@@ -527,7 +544,9 @@ export default function Home() {
             </div>
           ) : null}
           {!feedLoading && visibleFeed?.items.length === 0 && !feedError ? (
-            <p className="feed-message">{effectiveFilter === "incorrect"
+            <p className="feed-message">{effectiveScope === "following"
+              ? "No quizzes match your followed topics and filters yet. Explore topics or change filters."
+              : effectiveFilter === "incorrect"
               ? "No incorrect first answers in this selection."
               : "No questions in this filter yet."}</p>
           ) : null}

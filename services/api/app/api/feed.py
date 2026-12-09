@@ -18,7 +18,15 @@ from app.api.syllabuses import current_syllabus, leaf_ids
 from app.config import settings
 from app.database import get_engine
 from app.firebase_auth import require_firebase_user
-from app.models import QuestionExamMap, QuestionVersion, Quiz, QuizAttempt
+from app.models import (
+    QuestionExamMap,
+    QuestionTopic,
+    QuestionVersion,
+    Quiz,
+    QuizAttempt,
+    Topic,
+    UserTopic,
+)
 
 router = APIRouter(tags=["feed"])
 
@@ -46,6 +54,7 @@ def optional_firebase_user(
 def get_feed(
     response: Response,
     mode: Literal["all", "unattempted", "completed", "incorrect"] = "all",
+    scope: Literal["all", "following"] = "all",
     examCycleId: Optional[UUID] = None,
     nodeId: Optional[UUID] = None,
     limit: int = Query(default=20, ge=1, le=50),
@@ -53,7 +62,7 @@ def get_feed(
     firebase_user: Optional[dict] = Depends(optional_firebase_user),
 ) -> FeedResponse:
     response.headers["Cache-Control"] = "private, no-store"
-    if firebase_user is None and mode != "all":
+    if firebase_user is None and (mode != "all" or scope == "following"):
         raise HTTPException(status_code=401, detail="sign in to filter attempts")
     if nodeId is not None and examCycleId is None:
         raise HTTPException(status_code=422, detail="a topic filter requires an exam cycle")
@@ -62,6 +71,9 @@ def get_feed(
     if cursor:
         try:
             parts = cursor.split(":")
+            if scope == "following":
+                if not parts or parts.pop() != "following":
+                    raise ValueError("invalid cursor scope")
             if len(parts) != (4 if examCycleId else 2):
                 raise ValueError("invalid cursor fields")
             phase, raw_id = parts[:2]
@@ -77,6 +89,7 @@ def get_feed(
     with Session(get_engine(settings.database_url)) as session:
         user = active_user(session, firebase_user) if firebase_user is not None else None
         version = None
+        rank_conditions = []
         if examCycleId is not None:
             version, nodes = current_syllabus(session, examCycleId)
             if cursor and (cursor_version != version.id or cursor_node != nodeId):
@@ -87,6 +100,25 @@ def get_feed(
                 QuestionExamMap.node_id.in_(selected_leaves),
                 QuestionExamMap.review_state == "APPROVED",
             ))
+            rank_conditions.extend([
+                Quiz.lifecycle == "PUBLISHED",
+                QuestionVersion.status == "APPROVED",
+                QuestionVersion.reviewed_by.is_not(None),
+                QuestionVersion.approved_at.is_not(None),
+                mapped,
+            ])
+        if scope == "following":
+            if user is None:
+                raise HTTPException(status_code=401, detail="sign in to view followed topics")
+            followed = exists(select(QuestionTopic.topic_id).join(
+                UserTopic, UserTopic.topic_id == QuestionTopic.topic_id
+            ).join(Topic, Topic.id == QuestionTopic.topic_id).where(
+                QuestionTopic.question_version_id == QuestionVersion.id,
+                UserTopic.user_id == user.id,
+                Topic.active.is_(True),
+            ))
+            rank_conditions.append(followed)
+        if rank_conditions:
             ranked = (
                 select(
                     Quiz.id.label("quiz_id"),
@@ -96,13 +128,7 @@ def get_feed(
                     ).label("rank"),
                 )
                 .join(QuestionVersion, Quiz.question_version_id == QuestionVersion.id)
-                .where(
-                    Quiz.visibility == "PUBLIC", Quiz.lifecycle == "PUBLISHED",
-                    QuestionVersion.status == "APPROVED",
-                    QuestionVersion.reviewed_by.is_not(None),
-                    QuestionVersion.approved_at.is_not(None),
-                    mapped,
-                ).subquery()
+                .where(public_question_condition(), *rank_conditions).subquery()
             )
         join_condition = and_(
             QuizAttempt.question_version_id == QuestionVersion.id,
@@ -116,7 +142,7 @@ def get_feed(
             .outerjoin(QuizAttempt, join_condition)
             .where(public_question_condition())
         )
-        if version is not None:
+        if rank_conditions:
             query = query.where(Quiz.id.in_(
                 select(ranked.c.quiz_id).where(ranked.c.rank == 1)
             ))
@@ -143,6 +169,8 @@ def get_feed(
         next_cursor = f"{page[-1][3]}:{page[-1][0].id}" if len(rows) > limit else None
         if next_cursor and version is not None:
             next_cursor += f":{version.id}:{nodeId or '-'}"
+        if next_cursor and scope == "following":
+            next_cursor += ":following"
         return FeedResponse(
             items=items, nextCursor=next_cursor,
             syllabusVersionId=version.id if version is not None else None,

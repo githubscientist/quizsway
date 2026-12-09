@@ -23,10 +23,12 @@ from app.models import (
     Question,
     QuestionAnswerKey,
     QuestionExamMap,
+    QuestionTopic,
     QuestionVersion,
     Quiz,
     SyllabusNode,
     SyllabusVersion,
+    Topic,
     User,
     UserExamGoal,
 )
@@ -34,6 +36,7 @@ from scripts import publish_practice_pilot
 from scripts.seed import DEMO_QUESTIONS, QUIZ_ID, VERSION_ID, seed
 from scripts.seed_exam_tracks import PILOT_TRACKS
 from scripts.seed_exam_tracks import seed as seed_exam_tracks
+from scripts.seed_social_topics import seed as seed_social_topics
 
 
 @pytest.fixture
@@ -160,6 +163,77 @@ def test_seed_creates_a_linked_demo_idempotently(quiz_client):
         assert quiz.lifecycle == "DEMO"
         for _, version_id, quiz_id, *_ in DEMO_QUESTIONS:
             assert session.get(Quiz, quiz_id).question_version_id == version_id
+
+
+def test_topic_following_feed_is_private_and_idempotent(quiz_client):
+    client, quiz_id, version_id = quiz_client
+    with Session(get_engine(settings.database_url)) as session:
+        first = Topic(slug="first", name="First", active=True)
+        second = Topic(slug="second", name="Second", active=True)
+        session.add_all([first, second])
+        session.flush()
+        first_id, second_id = first.id, second.id
+        session.add_all([
+            QuestionTopic(question_version_id=version_id, topic_id=first_id),
+            QuestionTopic(question_version_id=version_id, topic_id=second_id),
+        ])
+        session.commit()
+
+    assert client.get("/v1/feed?scope=following").status_code == 401
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "test-user"}
+    assert client.get("/v1/feed?scope=following").json()["items"] == []
+    for topic_id in (first_id, second_id):
+        assert client.put(f"/v1/topics/{topic_id}/follow").status_code == 204
+        assert client.put(f"/v1/topics/{topic_id}/follow").status_code == 204
+    response = client.get("/v1/feed?scope=following")
+    assert response.headers["cache-control"] == "private, no-store"
+    assert [item["quiz"]["id"] for item in response.json()["items"]] == [str(quiz_id)]
+    assert "explanation" not in response.text
+    assert set(client.get("/v1/me/topics").json()) == {str(first_id), str(second_id)}
+
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "other-user"}
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "other-user"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    assert client.get("/v1/me/topics").json() == []
+    assert client.get("/v1/feed?scope=following").json()["items"] == []
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "test-user"}
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "test-user"}
+    for topic_id in (first_id, second_id):
+        assert client.delete(f"/v1/topics/{topic_id}/follow").status_code == 204
+        assert client.delete(f"/v1/topics/{topic_id}/follow").status_code == 204
+    assert client.get("/v1/feed?scope=following").json()["items"] == []
+
+
+def test_following_pagination_and_inactive_topics(quiz_client):
+    client, _, _ = quiz_client
+    seed()
+    seed_social_topics()
+    seed_social_topics()
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "test-user"}
+    topics = client.get("/v1/topics").json()
+    for topic in topics:
+        assert client.put(f"/v1/topics/{topic['id']}/follow").status_code == 204
+    ids, cursor = [], None
+    while True:
+        params = {"scope": "following", "limit": 1}
+        if cursor:
+            params["cursor"] = cursor
+        result = client.get("/v1/feed", params=params)
+        assert result.status_code == 200
+        ids.extend(item["quiz"]["id"] for item in result.json()["items"])
+        cursor = result.json()["nextCursor"]
+        if cursor is None:
+            break
+        assert client.get("/v1/feed", params={"cursor": cursor}).status_code == 400
+    assert len(set(ids)) == len(DEMO_QUESTIONS)
+    with Session(get_engine(settings.database_url)) as session:
+        topic = session.scalar(select(Topic).where(Topic.slug == "probability"))
+        topic.active = False
+        session.commit()
+        inactive_id = topic.id
+    assert client.put(f"/v1/topics/{inactive_id}/follow").status_code == 404
+    assert str(inactive_id) not in client.get("/v1/me/topics").json()
+    assert len(client.get("/v1/feed?scope=following").json()["items"]) == len(DEMO_QUESTIONS) - 1
 
 
 def test_feed_filters_paginates_and_protects_results(quiz_client):
@@ -518,6 +592,33 @@ def test_syllabus_feed_filters_deduplicates_and_hides_drafts(syllabus_data):
     assert client.get("/v1/feed", params={
         "examCycleId": str(cycles[0]), "nodeId": str(nodes[2]),
     }).json()["items"] == []
+
+
+def test_following_feed_intersects_exam_and_attempt_filters(syllabus_data):
+    client, cycles, _, nodes, _ = syllabus_data
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "test-user"}
+    quiz = client.get("/v1/feed", params={
+        "examCycleId": str(cycles[0]), "nodeId": str(nodes[0]),
+    }).json()["items"][0]["quiz"]
+    with Session(get_engine(settings.database_url)) as session:
+        topic = Topic(slug="social-topic", name="Social topic", active=True)
+        session.add(topic)
+        session.flush()
+        session.add(QuestionTopic(
+            question_version_id=uuid.UUID(quiz["questionVersionId"]), topic_id=topic.id
+        ))
+        session.commit()
+        topic_id = topic.id
+    assert client.put(f"/v1/topics/{topic_id}/follow").status_code == 204
+    params = {"scope": "following", "examCycleId": str(cycles[0])}
+    assert len(client.get("/v1/feed", params=params).json()["items"]) == 1
+    assert client.get("/v1/feed", params={**params, "nodeId": str(nodes[1])}).json()["items"] == []
+    assert client.post(f"/v1/quizzes/{quiz['id']}/attempt", json={
+        "questionVersionId": quiz["questionVersionId"], "optionId": "b",
+        "idempotencyKey": "following-exam-test",
+    }).status_code == 200
+    assert len(client.get("/v1/feed", params={**params, "mode": "incorrect"}).json()["items"]) == 1
+    assert client.get("/v1/feed", params={**params, "mode": "unattempted"}).json()["items"] == []
 
 
 def test_exam_progress_counts_unmapped_topics_and_shared_attempts_privately(syllabus_data):

@@ -20,8 +20,9 @@ reviewed TNPSC Group IV 2027 and UGC NET December 2026 English cycles; the
 TNPSC examination date is tentative.
 Exam-filtered practice now has a reviewed, two-topic pilot for percentages and
 number series, with two original questions shared across the two cycles.
-This is not a complete syllabus or question bank. Notices, editorial and
-social features, consent, age eligibility, and cloud infrastructure are not
+This is not a complete syllabus or question bank. Topic following and a
+topic-based Following feed are available as an initial social slice. Creator
+following, interactions, notices, editorial tools, consent, age eligibility, and cloud infrastructure are not
 yet implemented. In particular, the preview
 does not enforce the blueprint's terms and
 age-eligibility requirement and is not suitable for public release.
@@ -88,6 +89,23 @@ The feed at `GET /v1/feed` returns public questions; signed-in users can filter
 all, unattempted, completed, or incorrect-first-answer questions and see their
 own saved results. The incorrect filter supports exam and topic selections; it
 does not yet offer revision attempts.
+The Topics page lets signed-in users follow and unfollow active social topics.
+The Following feed (`scope=following`) shows questions mapped to followed topics,
+deduplicated by logical question, and can be combined with exam and attempt
+filters. It does not yet follow creators or exam goals, or implement the
+blueprint's personalized ranking and blocking rules. The first topics contain
+the existing labelled samples and reviewed pilot questions only. Initialize or
+refresh those development mappings after seeding the samples or publishing the
+pilot:
+
+```sh
+cd services/api
+uv run alembic upgrade head
+uv run python -m scripts.seed_social_topics
+```
+
+The command only maps known development question versions; it does not review
+or publish content. Re-run it if the pilot is published after topic setup.
 `GET /v1/me/progress` returns private all-time first-attempt counts and
 accuracy, including demo attempts. The quiz records one first attempt per user
 and question version. It restores that result after a refresh; subsequent

@@ -44,6 +44,43 @@ class User(Base):
     )
 
 
+class Topic(Base):
+    __tablename__ = "topics"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    slug: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
+class UserTopic(Base):
+    __tablename__ = "user_topics"
+    __table_args__ = (
+        UniqueConstraint("user_id", "topic_id", name="uq_user_topic"),
+        Index("ix_user_topics_topic_user", "topic_id", "user_id"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    topic_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("topics.id", ondelete="RESTRICT"), primary_key=True
+    )
+
+
+class QuestionTopic(Base):
+    __tablename__ = "question_topics"
+    __table_args__ = (Index("ix_question_topics_topic_version", "topic_id", "question_version_id"),)
+
+    question_version_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("question_versions.id", ondelete="RESTRICT"),
+        primary_key=True,
+    )
+    topic_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("topics.id", ondelete="RESTRICT"), primary_key=True
+    )
+
+
 class Quiz(Base):
     __tablename__ = "quizzes"
 
