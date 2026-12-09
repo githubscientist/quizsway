@@ -11,6 +11,8 @@ This is a local development preview, not a finished or deployed product.
 Firebase Authentication can use a real development project, but the web
 server, API, and PostgreSQL currently run locally. No Cloud Run or Cloud SQL
 deployment is configured here.
+See the [product roadmap](docs/roadmap.md) for the blueprint-aligned checklist
+of completed work, remaining milestones, and acceptance tests.
 
 The web preview supports sign-in, sign-out, a database-backed sample-question
 feed, saved first attempts, and a private first-attempt summary. The mobile

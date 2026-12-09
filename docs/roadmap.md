@@ -1,0 +1,355 @@
+# Product roadmap and completion checklist
+
+**Status snapshot:** 2026-12-09
+
+**Code baseline:** `main` at `0f69ee4` (`Add spoiler-safe quiz discussions`)
+
+**Product source:** `Social_Quiz_Platform_AI_Agent_Blueprint_v1_1.pdf`, especially
+pages 33–48. Version 1.1 supersedes conflicting milestone order in version 1.0.
+
+This is the working checklist for the product, not a promise of release dates.
+Update the boxes when implementation and its acceptance evidence are complete.
+
+## Status key
+
+- `[x]` Implemented and locally verified; this does not imply production readiness.
+- `[~]` Partially implemented; the listed acceptance gaps remain.
+- `[ ]` Not implemented.
+- `Deferred` Intentionally out of the current delivery scope; revisit only if
+  the product decision changes.
+
+## Product and architecture at a glance
+
+QuizSway is intended to be a social network whose main post is an answerable
+quiz. People discover quizzes in a shared feed, follow topics and creators,
+answer questions, learn from reviewed explanations, discuss and share posts,
+and optionally use exam preparation as a feed filter. Exam goals are not a
+replacement for the social feed.
+
+The intended shared product is a responsive web app and Android app backed by
+one identity, one question repository, and a FastAPI modular monolith. The
+current codebase has a Next.js web app, FastAPI API, PostgreSQL schema, Firebase
+Authentication integration, generated API client, and a static Expo/React
+Native shell. These services currently run locally; the repository does not
+configure a production cloud deployment.
+
+## What is implemented
+
+### Foundation and quiz vertical slice
+
+- [x] Monorepo structure for web, mobile, API, shared API client, and design
+  tokens; accepted ADR for canonical, versioned question identity.
+- [x] Local PostgreSQL/Docker development, Alembic migrations, seed scripts,
+  API health/readiness endpoints, and GitHub CI for API and web checks.
+- [x] Firebase sign-in/sign-out, API token verification, account bootstrap,
+  and signed-in identity in the web interface.
+- [x] Database-backed quiz feed with answer-safe public payloads.
+- [x] Server-graded, durable first attempts; idempotent retries; saved results
+  after reload; explanations after answering; private progress summary.
+- [x] Feed filters for all, unattempted, completed, and incorrect first
+  attempts. Existing first-attempt history is preserved.
+- [x] API contract and TypeScript client generation are part of the CI checks.
+
+### Exam practice, early social, and safety slices
+
+- [x] Exam authorities, tracks, reviewed cycles, official-source references,
+  date certainty, and private cycle follow/unfollow.
+- [x] Versioned, explicitly partial syllabus pilot with reviewed topic
+  mappings; exam/topic-filtered feed and a private topic progress dashboard.
+- [x] Social topic discovery/follows and a Following feed filtered by followed
+  topics.
+- [x] Per-quiz-post likes and private bookmarks/Saved list.
+- [x] Spoiler-safe discussion counts; comment bodies unlock after a graded
+  attempt. Guidelines acceptance, plain-text comments, one reply level,
+  author edit/delete, reporting, blocking, and moderator queue API exist.
+- [x] API regression coverage and web/API checks were run for these slices.
+  The local live database is at migration `0010_comments_safety`; the latest
+  feature commit is pushed to GitHub.
+
+### Important current limits
+
+- [~] The reviewed exam pilot is deliberately small: two selected tracks,
+  partial syllabuses and a small set of reviewed questions. It is not complete
+  syllabus coverage or the blueprint's proposed pilot bank.
+- [~] Topic following exists, but following individual creators, public
+  profiles, and creator publishing do not.
+- [~] Reporting/blocking has API and learner UI support, but there is no
+  moderator web console or staffed public moderation operation.
+- [~] The mobile app is a static preview and cannot yet sign in, fetch the
+  shared feed, submit answers, or use social features.
+- [ ] No production hosting, recurring database backup/PITR, public launch,
+  account deletion/export workflow, full editorial CMS, or release approval
+  has been completed.
+- [ ] The web app has no public answer-safe share/deep-link flow, search
+  engine landing-page strategy, or campaign attribution implementation.
+
+## Milestones and remaining work
+
+The blueprint's v1.1 sequence is M0 foundation, M1 social quiz slice, M2 exam
+core, M3 editorial and social safety, M4 release readiness, M5 pilot/public
+launch, then optional M6/P1 capabilities. M0–M5 are dependencies, not calendar
+dates.
+
+### M0 — Foundation `[~]`
+
+**Already in place:** repository, architecture decision record, local database
+and migrations, Firebase integration, API health, OpenAPI client, seed data,
+and CI.
+
+- [x] Maintain a single shared question identity/version model and keep answer
+  keys out of public API DTOs.
+- [x] Run API, web, generated-client, and migration checks in CI.
+- [ ] Record final product identity choices: brand/domain and Android package
+  ID. Current names are placeholders.
+- [ ] Record the launch audience decision and constraints. The current exam
+  content is adult-focused, but the audience/age policy has not been through
+  the required policy review.
+- [ ] Establish a source-of-truth decision log for product and release gates;
+  keep the selected initial tracks (UGC NET English/Paper I, TNPSC Group IV,
+  and general aptitude practice) distinct from later expansion.
+
+**Exit evidence:** reproducible local setup; CI green; schema and API contract
+current; product identity and initial audience/launch constraints documented.
+
+### M1 — Social quiz slice `[~]`
+
+**Already in place:** Firebase identity, answer-safe feed, first-attempt
+grading, saved result, explanation, idempotency, and a basic private progress
+summary.
+
+- [x] Protect a first answer transactionally and return the same result for a
+  valid retry.
+- [x] Restore saved first-attempt results and filter attempted/unattempted/
+  incorrect questions.
+- [ ] Finish explicit end-to-end evidence for valid, expired, and wrong-project
+  Firebase tokens; guest access to protected routes; and answer-key/comment
+  body absence in both API output and rendered HTML/metadata.
+- [ ] Verify first-attempt restore across a second browser/device session and
+  exercise concurrent duplicate submissions against PostgreSQL.
+- [ ] Complete dashboard fixture coverage for accuracy, zero-attempt and
+  timezone behavior. Do not label progress as mastery.
+- [ ] Implement and test streak/XP rules if retained in the P0 product; do not
+  award duplicate XP for retries, overlapping exam views, or corrected
+  questions. The current app does not expose a streak or XP system.
+- [ ] Keep public/exam questions answer-safe and source-backed as the question
+  bank grows.
+- [ ] Expand practice content only through reviewed, rights-cleared original
+  questions and verified mappings.
+- [ ] Document operational behavior for first-attempt corrections without
+  silently rewriting a learner's historical answer.
+
+**Deferred by current product preference:** repeat/revision attempts are not
+part of the current attempt model. The first submitted answer remains the
+durable result. Revisit a revision queue or adaptive revision only as a
+separately scoped product decision; do not silently make repeated submissions
+overwrite first attempts.
+
+### M2 — Exam core and social discovery `[~]`
+
+**Already in place:** catalogue/search, selected tracks and reviewed cycles,
+private exam goals, date certainty, partial versioned syllabus pilot, topic
+mapping, exam/topic filters, social topic follows, Following feed, likes, and
+bookmarks.
+
+- [ ] Complete the exam-cycle detail and verified notice history: authority
+  source, source publication/retrieval/check times, checksum, certainty,
+  reviewer, approval/correction history, and no public draft leakage.
+- [ ] Add lifecycle handling for announced, application-open/closed,
+  preparation, postponed/cancelled, exam-held, results, and archived states.
+  Preserve old dates and correction reasons; suppress countdowns and scheduled
+  activity when dates are unknown or a cycle is postponed.
+- [ ] Establish a manual source-check cadence and change-review procedure for
+  the official TNPSC/NTA sources. Do not bypass blocked pages or publish
+  unreviewed extraction results.
+- [ ] Expand the partial syllabus and question mappings through verified
+  source review. Display syllabus version, denominator, mapped-question
+  availability, and as-of date; do not imply that one answer masters a topic.
+- [ ] Verify overlapping exam feeds deduplicate the same logical question and
+  share the learner's valid first attempt without double-counting engagement
+  or progress.
+- [ ] Add creator follows and public learner/creator profiles so the social
+  feed can follow both topics and people.
+- [ ] Add stable quiz-post sharing links and safe previews; do not expose answer
+  keys, explanations, private results, or unsafe redirect targets in previews.
+- [ ] Improve discovery filters for authority, subject, region, cycle status,
+  followed exams/topics, and attempt state; preserve accessible loading,
+  error, and empty states.
+- [ ] Grow the question collection toward the blueprint's *proposed* 300–500
+  reviewed questions across 2–3 focused tracks and general practice, with
+  about 30 per selected topic where feasible. Treat this as a reviewed-content
+  target, not permission to copy protected exam banks.
+
+**Exit evidence:** follow/unfollow multiple exam cycles; exam and topic feed
+filters work after reload; no duplicate logical question or double first
+attempt; version changes preserve prior history; tentative/unknown dates never
+show a misleading countdown; approved notice and source/reviewer requirements
+are enforced.
+
+### M3 — Editorial workflow and social safety `[~]`
+
+**Already in place:** learner comment/report/block controls, guideline
+acceptance, soft deletion/edit history, report snapshots, block-aware feed and
+interaction checks, and moderator queue API.
+
+- [ ] Build a role-protected moderator console to review reports, preserve
+  evidence, view snapshots/history, assign outcomes, remove content, record
+  reasons, and audit moderator actions. Non-moderators must fail closed.
+- [ ] Define and implement abuse quotas/rate limits for comment, report, and
+  other write endpoints, with safe retries and user-visible errors.
+- [ ] Add an editorial studio with private drafts, question templates,
+  creator submission, approval/rejection, immutable approved versions,
+  scheduling, corrections, withdrawal, and change history.
+- [ ] Add staged CSV/JSON imports with dry-run validation, row-level errors,
+  duplicate candidates, file/profile idempotency, rights/source fields, and
+  no direct publication from import.
+- [ ] Add machine validation for structure, answer keys, duplicates, unsafe
+  content, and source URLs; machine checks flag issues but never certify
+  factual correctness.
+- [ ] Require human review of question correctness, explanation, source,
+  rights, translation, and syllabus mapping before publication. Require
+  additional review for disputed/high-risk content.
+- [ ] Implement answer-key/question correction and withdrawal workflow:
+  preserve historical attempts, create a new version, recalculate affected
+  aggregates when justified, and notify affected learners where appropriate.
+- [ ] Implement learner account export and deletion with documented retention,
+  identifier/goal deletion, session revocation, and justified audit retention.
+- [ ] Define report escalation, appeals, support contacts, staffing, and
+  response targets before any public social launch. The API alone is not a
+  moderation operation.
+- [ ] Verify report/block/delete behavior in exam feeds and all notification
+  channels once those channels exist.
+
+### M4 — Release readiness `[ ]`
+
+- [ ] Deploy the intended architecture to a non-production staging
+  environment: Next.js web and FastAPI API on separate Cloud Run services,
+  Cloud SQL PostgreSQL, and Firebase Authentication. Keep local development
+  reproducible and isolated.
+- [ ] Set region, monthly spend envelope, billing alerts, instance/concurrency
+  caps, database pool limits, quotas, emergency pause switches, and owner
+  access before provisioning paid resources.
+- [ ] Configure separate least-privilege identities, Secret Manager,
+  deployment identity/workload federation, secure environment configuration,
+  and credential scanning. No service-account keys or secrets in app bundles,
+  logs, or Git.
+- [ ] Configure recurring encrypted database backups/PITR, retention, and a
+  documented restore runbook. Rehearse restore into a separate database;
+  verify attempts, syllabus history, and any scheduled/outbox state. Migration
+  rehearsal backups do not substitute for ongoing backups.
+- [ ] Define measurable API/web latency, error, availability, and database
+  connection targets. Load-test an initial 50 concurrent API users, measure
+  p95, and resolve bottlenecks before making scale claims.
+- [ ] Add operational dashboards/alerts for errors, latency, stale source
+  checks, moderation queue age, failed jobs, SQL connections, and spend.
+- [ ] Complete security/privacy review, dependency scanning, threat review,
+  incident response, and any remediation of critical/high findings.
+- [ ] Complete accessibility verification: keyboard focus, screen-reader
+  labels, text scaling, contrast/dark mode, non-colour status, touch target
+  size (48 dp on Android), and offline/retry behavior.
+- [ ] Complete privacy, terms, consent, target-age, child-safety, content
+  rights/takedown, and support-policy review for the actual audience and
+  distribution channels. Age gating alone is not a compliance determination.
+- [ ] Build a functional Android client against the shared API: Firebase
+  sign-in/out, feed, quiz answer/result restore, follows, likes, saves,
+  discussions, accessible navigation, and reliable offline/error states.
+- [ ] Define and test iOS support/distribution after the Android-first P0
+  client path is stable; reuse the shared API and account, but verify platform
+  authentication, navigation, accessibility, and release requirements
+  independently.
+- [ ] Produce a signed Android AAB and run internal/closed testing on real
+  devices. Verify store listing, data-safety declarations, reviewer access,
+  target API, package/account status, and current Play policies before release.
+
+### M5 — Pilot and public launch `[ ]`
+
+- [ ] Run a limited adult-focused cohort only after M4 safety, privacy,
+  moderation, backup, security, and support gates are met.
+- [ ] Publish only reviewed, rights-cleared content and source-checked exam
+  notices. Keep independent-preparation disclaimers and official links clear.
+- [ ] Ship useful, indexable web exam/topic pages and safe public quiz links;
+  keep private pages, drafts, thin duplicates, and answer keys out of search
+  previews.
+- [ ] Instrument consented, privacy-minimized activation, D7 retention,
+  coverage denominator, topic accuracy, moderation load, support response,
+  and service cost. Define each metric before collecting it.
+- [ ] Review real cohort evidence, content supply, retention, moderation
+  capacity, cost, and store status before expanding the pilot.
+- [ ] Obtain explicit owner go/no-go for production spend and public release.
+
+### M6 — Optional P1/P2 extensions `[ ]`
+
+These are not required for the initial P0 product and remain disabled until
+their review and operational gates pass.
+
+- [ ] Timed mock assessments: immutable mock versions, server-owned deadline,
+  resume, persisted/flagged answers, atomic idempotent submission, verified
+  scoring/negative marking, release policy, and no answer/rank leakage before
+  release.
+- [ ] Allowlisted notice monitoring that stages source changes for human
+  review; never auto-publish parsed notice facts.
+- [ ] AI-assisted drafting behind feature flags, strict quotas/cost controls,
+  versioned prompts, no user PII in prompts, source checks, and mandatory
+  human approval; never auto-publish.
+- [ ] Ads, subscriptions, paid packs, and billing only after consent, ad
+  labeling/frequency, entitlement, purchase validation, refund, renewal,
+  restore, quota, and cost tests pass and the owner approves.
+- [ ] Adaptive ranking, streaks/XP, revision queues, and other retention
+  features only with explicit metrics, privacy/safety review, and no
+  manipulative exam-anxiety patterns.
+- [ ] Educator groups or licensed courses only after separate privacy,
+  licensing, payout, support, and institutional-contract review.
+
+## Blueprint acceptance-test traceability
+
+The blueprint requires all A01–A13 and E01–E10 evidence, not just a successful
+web build. Status here is conservative: a feature existing does not prove
+every scenario has passed on every target platform.
+
+| Test | Current status | Required evidence / remaining work |
+|---|---|---|
+| A01 Authentication | `[~]` | Valid Firebase sign-in and protected API paths exist. Add/retain explicit expired-token, wrong-project, guest-denied, web, and mobile tests. |
+| A02 Answer privacy | `[~]` | API DTOs omit answer keys before attempt and comments are spoiler-gated. Inspect API, HTML, metadata, caching, and share previews for leaks. |
+| A03 Grading and restore | `[~]` | Server grading, first-attempt persistence, reload restore, explanations, and filters exist. Verify correct/wrong fixtures and a second device/session. |
+| A04 Idempotency | `[~]` | Idempotent first-attempt handling and focused regression tests exist. Reconfirm concurrent PostgreSQL duplicates, network retry, changed payload conflict, and no duplicate counters/XP. |
+| A05 Likes/saves/follows/blocks | `[~]` | Likes, bookmarks, topic and exam follows, and blocks exist. Add creator follows; verify repeat/undo counts and every prohibited blocked interaction. |
+| A06 Comments | `[~]` | Attempt gate, replies, reports, edits/deletes, and blocking exist. Verify stable pagination, hidden/deleted body privacy, reports, and cross-exam behavior. |
+| A07 Creator review | `[ ]` | Build private drafts, invalid-template rejection, moderator approval, immutable versions, and history. |
+| A08 Dashboard | `[~]` | Basic first-attempt counts/accuracy exist. Add fixture-verified streak/XP/timezone/zero-attempt semantics; revision behavior remains deferred. |
+| A09 Sharing | `[ ]` | Implement public web fallback/app links, safe Open Graph preview, and redirect allowlist; prove no answer/private-result leakage. |
+| A10 Safety/deletion | `[~]` | Report/block and moderator API exist. Add moderator UI/authorization audit, export/deletion, revocation, retention, and completion evidence. |
+| A11 Accessibility | `[ ]` | Test keyboard, screen reader, labels, 48 dp Android targets, scaling, dark mode, non-colour states, and offline recovery on web and mobile. |
+| A12 Release operations | `[ ]` | Staging load/security tests, restore rehearsal, secret/dependency scans, and signed Android AAB/device tests remain. |
+| A13 Monetization | `Deferred` | No ads/billing enabled. If enabled later, pass consent, labeling/frequency, purchase/refund/renewal/restore, and quota/cost tests first. |
+| E01 Overlapping exam goals | `[~]` | Test multiple follows, filtered feed, logical-question dedupe, and concurrent overlapping submissions without duplicate first attempts or XP. |
+| E02 Syllabus version | `[~]` | Versioned partial syllabuses exist. Test a new version preserves attempts and visibly updates the coverage denominator. |
+| E03 Date/campaign change | `[~]` | Date certainty exists. Test tentative/unknown no-countdown and postponed-cycle schedule cancellation once scheduling exists. |
+| E04 Source/reviewer gate | `[~]` | Reviewed cycle/source constraints exist. Add notice history and prove unapproved sources/notices are invisible. |
+| E05 Import | `[ ]` | Validate invalid rows, dry-run errors, duplicates, and repeat-import idempotency. |
+| E06 Scheduling | `[ ]` | Test retry, worker crash, and exactly-once visible publication under at-least-once dispatch. |
+| E07 Corrections | `[~]` | Question versions and attempt history exist. Build corrected-key workflow and prove stats/XP treatment preserves audit history. |
+| E08 Safety in exam context | `[~]` | Report/block exist. Add deletion and notification integration, then test in exam feeds and notice paths. |
+| E09 Timed mocks | `Deferred` | P1: server deadline/resume, duplicate submit, negative marking, release gating, and answer privacy. |
+| E10 Entitlements/cost | `Deferred` | No paid features enabled. Test purchase/refund/quota/cost controls before any paid feature launch. |
+
+## Product decisions and explicit non-goals
+
+- The initial exam pilot is UGC NET English/Paper I, TNPSC Group IV, and
+  general aptitude practice. General aptitude is not represented as an
+  official exam.
+- Revision attempts are deferred; first-attempt history remains authoritative.
+- The product is one social quiz platform with exam mode as a feed filter, not
+  separate near-identical apps per exam.
+- Do not add direct messages, live proctoring, cash prizes, exam registration,
+  government-application flows, or “guaranteed pass” claims.
+- Do not copy copyrighted question banks, exam papers, or explanations without
+  verified rights. Do not fabricate dates, source checks, reviewers, or
+  editorial approval.
+- Paid cloud provisioning and public release remain gated on owner approval,
+  budget, policy review, content readiness, and operational capability.
+
+## Update procedure
+
+When completing a task, update its checkbox and acceptance-test row in the same
+change. Include the migration/API/UI/test evidence or reason for deferral. Keep
+this roadmap consistent with `README.md`; update the snapshot date and baseline
+commit after a roadmap change is pushed.
