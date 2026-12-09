@@ -1,0 +1,17 @@
+{
+  "name": "social-quiz-platform",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev --workspace @social-quiz/web",
+    "dev:mobile": "npm run start --workspace @social-quiz/mobile",
+    "lint": "npm run lint --workspace @social-quiz/web",
+    "typecheck": "npm run typecheck --workspace @social-quiz/web && npm run typecheck --workspace @social-quiz/mobile && npm run typecheck --workspace @social-quiz/api-client"
+  },
+  "dependencies": {
+    "firebase": "^13.4.0"
+  }
+}

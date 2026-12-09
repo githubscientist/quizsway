@@ -1,0 +1,29 @@
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api.exams import router as exams_router
+from app.api.feed import router as feed_router
+from app.api.health import router as health_router
+from app.api.me import router as me_router
+from app.api.quizzes import router as quizzes_router
+from app.api.syllabuses import router as syllabuses_router
+
+app = FastAPI(
+    title="Social Quiz API",
+    version="0.1.0",
+    description="API for a knowledge-first social quiz and exam practice platform.",
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+app.include_router(health_router, prefix="/v1")
+app.include_router(exams_router, prefix="/v1")
+app.include_router(feed_router, prefix="/v1")
+app.include_router(me_router, prefix="/v1")
+app.include_router(quizzes_router, prefix="/v1")
+app.include_router(syllabuses_router, prefix="/v1")
+

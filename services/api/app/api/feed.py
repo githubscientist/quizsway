@@ -1,0 +1,147 @@
+from typing import Literal, Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from pydantic import BaseModel
+from sqlalchemy import and_, case, exists, func, or_, select
+from sqlalchemy.orm import Session
+
+from app.api.quizzes import (
+    AttemptResponse,
+    QuizResponse,
+    active_user,
+    public_question_condition,
+    quiz_response,
+    result_for,
+)
+from app.api.syllabuses import current_syllabus, leaf_ids
+from app.config import settings
+from app.database import get_engine
+from app.firebase_auth import require_firebase_user
+from app.models import QuestionExamMap, QuestionVersion, Quiz, QuizAttempt
+
+router = APIRouter(tags=["feed"])
+
+
+class FeedItem(BaseModel):
+    quiz: QuizResponse
+    attempt: Optional[AttemptResponse]
+
+
+class FeedResponse(BaseModel):
+    items: list[FeedItem]
+    nextCursor: Optional[str]
+    syllabusVersionId: Optional[UUID] = None
+
+
+def optional_firebase_user(
+    authorization: Optional[str] = Header(default=None),
+) -> Optional[dict]:
+    if authorization is None:
+        return None
+    return require_firebase_user(authorization)
+
+
+@router.get("/feed", response_model=FeedResponse)
+def get_feed(
+    response: Response,
+    mode: Literal["all", "unattempted", "completed"] = "all",
+    examCycleId: Optional[UUID] = None,
+    nodeId: Optional[UUID] = None,
+    limit: int = Query(default=20, ge=1, le=50),
+    cursor: Optional[str] = None,
+    firebase_user: Optional[dict] = Depends(optional_firebase_user),
+) -> FeedResponse:
+    response.headers["Cache-Control"] = "private, no-store"
+    if firebase_user is None and mode != "all":
+        raise HTTPException(status_code=401, detail="sign in to filter attempts")
+    if nodeId is not None and examCycleId is None:
+        raise HTTPException(status_code=422, detail="a topic filter requires an exam cycle")
+
+    cursor_phase = cursor_id = cursor_version = cursor_node = None
+    if cursor:
+        try:
+            parts = cursor.split(":")
+            if len(parts) != (4 if examCycleId else 2):
+                raise ValueError("invalid cursor fields")
+            phase, raw_id = parts[:2]
+            if phase not in ("0", "1"):
+                raise ValueError("invalid cursor phase")
+            cursor_phase, cursor_id = int(phase), UUID(raw_id)
+            if examCycleId:
+                cursor_version = UUID(parts[2])
+                cursor_node = UUID(parts[3]) if parts[3] != "-" else None
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail="invalid cursor") from error
+
+    with Session(get_engine(settings.database_url)) as session:
+        user = active_user(session, firebase_user) if firebase_user is not None else None
+        version = None
+        if examCycleId is not None:
+            version, nodes = current_syllabus(session, examCycleId)
+            if cursor and (cursor_version != version.id or cursor_node != nodeId):
+                raise HTTPException(status_code=409, detail="exam feed selection changed")
+            selected_leaves = leaf_ids(nodes, nodeId)
+            mapped = exists(select(QuestionExamMap.id).where(
+                QuestionExamMap.question_version_id == QuestionVersion.id,
+                QuestionExamMap.node_id.in_(selected_leaves),
+                QuestionExamMap.review_state == "APPROVED",
+            ))
+            ranked = (
+                select(
+                    Quiz.id.label("quiz_id"),
+                    func.row_number().over(
+                        partition_by=QuestionVersion.question_id,
+                        order_by=(QuestionVersion.version_number.desc(), Quiz.id),
+                    ).label("rank"),
+                )
+                .join(QuestionVersion, Quiz.question_version_id == QuestionVersion.id)
+                .where(
+                    Quiz.visibility == "PUBLIC", Quiz.lifecycle == "PUBLISHED",
+                    QuestionVersion.status == "APPROVED",
+                    QuestionVersion.reviewed_by.is_not(None),
+                    QuestionVersion.approved_at.is_not(None),
+                    mapped,
+                ).subquery()
+            )
+        join_condition = and_(
+            QuizAttempt.question_version_id == QuestionVersion.id,
+            QuizAttempt.user_id == user.id if user is not None else False,
+            QuizAttempt.status == "GRADED",
+        )
+        phase = case((QuizAttempt.id.is_(None), 0), else_=1)
+        query = (
+            select(Quiz, QuestionVersion, QuizAttempt, phase)
+            .join(QuestionVersion, Quiz.question_version_id == QuestionVersion.id)
+            .outerjoin(QuizAttempt, join_condition)
+            .where(public_question_condition())
+        )
+        if version is not None:
+            query = query.where(Quiz.id.in_(
+                select(ranked.c.quiz_id).where(ranked.c.rank == 1)
+            ))
+        if mode == "unattempted":
+            query = query.where(QuizAttempt.id.is_(None))
+        elif mode == "completed":
+            query = query.where(QuizAttempt.id.is_not(None))
+        if cursor_id is not None:
+            query = query.where(or_(
+                phase > cursor_phase,
+                and_(phase == cursor_phase, Quiz.id > cursor_id),
+            ))
+        rows = session.execute(query.order_by(phase, Quiz.id).limit(limit + 1)).all()
+        page = rows[:limit]
+        items = [
+            FeedItem(
+                quiz=quiz_response(quiz, question),
+                attempt=result_for(attempt, question, False) if attempt is not None else None,
+            )
+            for quiz, question, attempt, _ in page
+        ]
+        next_cursor = f"{page[-1][3]}:{page[-1][0].id}" if len(rows) > limit else None
+        if next_cursor and version is not None:
+            next_cursor += f":{version.id}:{nodeId or '-'}"
+        return FeedResponse(
+            items=items, nextCursor=next_cursor,
+            syllabusVersionId=version.id if version is not None else None,
+        )

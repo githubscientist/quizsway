@@ -1,0 +1,49 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: socialquiz
+      POSTGRES_USER: socialquiz
+      POSTGRES_PASSWORD: local-only
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U socialquiz -d socialquiz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  auth:
+    image: node:22-alpine
+    working_dir: /tmp/firebase
+    command:
+      - sh
+      - -c
+      - npx --yes firebase-tools@15.38.1 emulators:start --only auth --project demo-social-quiz --import=/tmp/firebase-data --export-on-exit
+    ports:
+      - "9099:9099"
+    volumes:
+      - ./firebase.json:/tmp/firebase/firebase.json:ro
+      - firebase_data:/tmp/firebase-data
+
+  api:
+    build:
+      context: ./services/api
+    environment:
+      DATABASE_URL: postgresql+psycopg://socialquiz:local-only@db:5432/socialquiz
+      FIREBASE_PROJECT_ID: demo-social-quiz
+      FIREBASE_AUTH_EMULATOR_HOST: auth:9099
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      auth:
+        condition: service_started
+
+volumes:
+  postgres_data:
+  firebase_data:
+

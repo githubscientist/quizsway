@@ -1,0 +1,146 @@
+# Social Quiz Platform
+
+Monorepo for a knowledge-first social quiz platform with a configurable
+competitive-exam practice track. This repository starts with the blueprint's
+M0 foundation; the public product name and production identifiers remain
+unconfirmed.
+
+## Current status
+
+This is a local development preview, not a finished or deployed product.
+Firebase Authentication can use a real development project, but the web
+server, API, and PostgreSQL currently run locally. No Cloud Run or Cloud SQL
+deployment is configured here.
+
+The web preview supports sign-in, sign-out, a database-backed sample-question
+feed, saved first attempts, and a private first-attempt summary. The mobile
+app is a static shell. The exam catalogue and private follow/unfollow goals have
+been started, with two selected pilot tracks. The current local database has
+reviewed TNPSC Group IV 2027 and UGC NET December 2026 English cycles; the
+TNPSC examination date is tentative.
+Exam-filtered practice now has a reviewed, two-topic pilot for percentages and
+number series, with two original questions shared across the two cycles.
+This is not a complete syllabus or question bank. Notices, editorial and
+social features, consent, age eligibility, and cloud infrastructure are not
+yet implemented. In particular, the preview
+does not enforce the blueprint's terms and
+age-eligibility requirement and is not suitable for public release.
+
+The intended deployment remains the blueprint's Next.js web and FastAPI
+modular monolith on separate Cloud Run services, with Cloud SQL PostgreSQL and
+Firebase Authentication. Paid provisioning requires owner approval of the
+region, budget, and cloud access.
+
+## Repository layout
+
+- `apps/web`: responsive Next.js web app
+- `apps/mobile`: Expo / React Native app
+- `services/api`: FastAPI API, PostgreSQL schema and Alembic migrations
+- `packages/api-client`: shared TypeScript API client
+- `packages/design-tokens`: shared visual tokens
+- `docs/adr`: architecture decisions
+
+## Local development
+
+Requirements: Node.js 24, Python 3.9+, `uv`, and Docker Compose.
+
+1. Copy `.env.example` to `.env` if you want to run the API directly on the host.
+   The Next.js app reads its Firebase Web settings and `NEXT_PUBLIC_API_BASE_URL`
+   from `apps/web/.env.local`; do not commit that file.
+2. Start the local database, Firebase Auth emulator, and API:
+
+   ```sh
+   docker compose up --build
+   ```
+
+3. Check API health at `http://localhost:8000/v1/health/live` and interactive
+   OpenAPI docs at `http://localhost:8000/docs`.
+4. Install and start the web app:
+
+   ```sh
+   npm install
+   npm run dev:web
+   ```
+5. Start the Expo app with `npm run dev:mobile`.
+
+Compose defaults to the Firebase Auth emulator. If the web app uses a real
+Firebase project instead, run the API without `FIREBASE_AUTH_EMULATOR_HOST`
+and set `FIREBASE_PROJECT_ID` to that project's ID; the client and API must
+use the same project. Never use a production Firebase project for local
+development.
+
+For local development with a real Firebase development project, set
+`FIREBASE_VERIFICATION_ONLY=true` in the API environment to verify signed ID
+tokens without privileged Google credentials. This mode cannot perform
+privileged Firebase Admin operations. Otherwise configure Application Default
+Credentials; never commit service-account credentials.
+
+The seed command creates four clearly labelled demo questions, not reviewed
+editorial content. It is idempotent and preserves existing attempts:
+
+```sh
+cd services/api
+uv sync
+uv run python -m scripts.seed
+```
+
+The feed at `GET /v1/feed` returns public questions; signed-in users can filter
+all, unattempted, or completed questions and see their own saved results.
+`GET /v1/me/progress` returns private all-time first-attempt counts and
+accuracy, including demo attempts. The quiz records one first attempt per user
+and question version. It restores that result after a refresh; subsequent
+answers are not revision attempts. An idempotency key may only be reused for
+the same submission. Personalized responses are marked `private, no-store`.
+
+The exam catalogue is at `/exams`. Its API lists published adult-focused tracks
+and reviewed cycles; cycles require a source, verification time, and reviewer
+before publication. Dates may be unknown and are never inferred. Signed-in
+users can follow or unfollow available cycles through `/v1/me/exam-goals`.
+Dates are labeled tentative, confirmed, or certainty unverified; existing
+dates are not assumed confirmed. The current TNPSC cycle cites the
+[official annual planner](https://tnpsc.gov.in/English/annual_planner.html),
+and the UGC NET English cycle cites the
+[official subject schedule](https://nta.ac.in/Download/Notice/Notice_20261119125453.pdf).
+The cycles record source checksums and reviewers and must be checked for updates.
+The optional `uv run python -m scripts.seed_exam_tracks` command adds the
+selected UGC NET and TNPSC Group IV track names and authority links, without
+cycles or dates; the reviewed local cycles are not part of this seed. Editorial
+review is needed before cycles can be published.
+General aptitude is a practice area, not an official exam.
+
+The practice page can filter by reviewed cycle and topic. Its private exam
+dashboard reports counts for eligible topics in the currently selected
+syllabus version, including topics with no mapped questions; partial syllabuses
+are explicitly labeled and the counts do not represent mastery. A shared
+question's first attempt is reused across exam views. The local pilot is
+limited to two topics and two original questions; it is not seeded by the
+track command. The source-checked
+`scripts.publish_practice_pilot` command is a one-time publication tool: it
+requires an explicitly reviewed pilot and authenticated reviewer ID, refuses
+to overwrite existing syllabuses, and stops if either official source changes.
+The source links are the [UGC NET Paper I syllabus](https://ugcnetonline.in/showPdf.php?p1=NTA_All_R_Syllabus/00-Paper-I/Paper-I_English.pdf)
+and [TNPSC Group IV syllabus](https://tnpsc.gov.in/static_pdf/syllabus/496_Group%20IV%20Syllabus.pdf).
+There is no general editorial interface or automated syllabus-update workflow.
+
+## API checks
+
+```sh
+cd services/api
+uv sync --extra dev
+uv run python -m scripts.export_openapi
+uv run ruff check .
+uv run pytest
+uv run alembic upgrade head
+```
+
+The API liveness check does not require the database. Readiness reports
+unavailable until PostgreSQL can answer a query. The canonical question
+identity decision is recorded in
+[`docs/adr/0001-canonical-question-identity.md`](docs/adr/0001-canonical-question-identity.md).
+Regenerate the TypeScript OpenAPI types from the repository root with
+`npm run generate --workspace @social-quiz/api-client`.
+
+Quiz tests use temporary SQLite databases by default. To run them against
+PostgreSQL, set `QUIZ_TEST_DATABASE_URL` to an empty, dedicated test database.
+The tests create and drop tables in that database; never use a shared database.
+

@@ -1,0 +1,12 @@
+:root {
+  --color-canvas: #f7f7f1;
+  --color-surface: #ffffff;
+  --color-ink: #222820;
+  --color-muted: #777b70;
+  --color-border: #e5e6dc;
+  --color-accent: #d8ee73;
+  --color-accent-ink: #59632c;
+  --color-soft: #f0f2e8;
+  --radius-card: 20px;
+}
+

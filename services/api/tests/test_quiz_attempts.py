@@ -1,0 +1,611 @@
+import os
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from threading import Barrier
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import inspect, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.api.feed import optional_firebase_user
+from app.config import settings
+from app.database import get_engine
+from app.firebase_auth import get_firebase_app, require_firebase_user
+from app.main import app
+from app.models import (
+    Base,
+    ExamAuthority,
+    ExamCycle,
+    ExamTrack,
+    Question,
+    QuestionAnswerKey,
+    QuestionExamMap,
+    QuestionVersion,
+    Quiz,
+    SyllabusNode,
+    SyllabusVersion,
+    User,
+    UserExamGoal,
+)
+from scripts import publish_practice_pilot
+from scripts.seed import DEMO_QUESTIONS, QUIZ_ID, VERSION_ID, seed
+from scripts.seed_exam_tracks import PILOT_TRACKS
+from scripts.seed_exam_tracks import seed as seed_exam_tracks
+
+
+@pytest.fixture
+def quiz_client(monkeypatch, tmp_path):
+    database_url = os.environ.get("QUIZ_TEST_DATABASE_URL", f"sqlite:///{tmp_path / 'quiz.db'}")
+    monkeypatch.setattr(settings, "database_url", database_url)
+    engine = get_engine(database_url)
+    if "QUIZ_TEST_DATABASE_URL" in os.environ and inspect(engine).get_table_names():
+        raise ValueError("QUIZ_TEST_DATABASE_URL must point to an empty dedicated test database")
+    Base.metadata.create_all(engine)
+    question_id, version_id, quiz_id = (uuid.uuid4() for _ in range(3))
+    with Session(engine) as session:
+        question = Question(id=question_id)
+        version = QuestionVersion(
+            id=version_id,
+            question_id=question_id,
+            version_number=1,
+            question_type="SINGLE_CHOICE",
+            language="en",
+            stem="Example question?",
+            options=[{"id": "a", "text": "One"}, {"id": "b", "text": "Two"}],
+            status="APPROVED",
+            content_hash="test",
+            explanation="Example explanation.",
+        )
+        session.add_all([question, version])
+        session.flush()
+        session.add_all([
+            QuestionAnswerKey(question_version_id=version_id, answer_data={"option_ids": ["a"]}),
+            Quiz(id=quiz_id, lifecycle="PUBLISHED", visibility="PUBLIC",
+                 question_version_id=version_id),
+            User(firebase_uid="test-user", handle_normalized="test-user", state="ACTIVE"),
+        ])
+        session.commit()
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "test-user"}
+    with TestClient(app) as client:
+        yield client, quiz_id, version_id
+    app.dependency_overrides.clear()
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+    get_engine.cache_clear()
+
+
+def test_public_quiz_is_linked_and_does_not_expose_answers(quiz_client):
+    client, quiz_id, _ = quiz_client
+    response = client.get(f"/v1/quizzes/{quiz_id}")
+    assert response.status_code == 200
+    assert response.json()["stem"] == "Example question?"
+    assert "explanation" not in response.json()
+    assert "answer" not in str(response.json()).lower()
+    assert client.get(f"/v1/quizzes/{uuid.uuid4()}").status_code == 404
+
+
+def test_attempt_persists_and_retries_are_safe(quiz_client):
+    client, quiz_id, version_id = quiz_client
+    payload = {"questionVersionId": str(version_id), "optionId": "a",
+               "idempotencyKey": "request-123"}
+    assert client.get(f"/v1/quizzes/{quiz_id}/attempt").status_code == 404
+    first = client.post(f"/v1/quizzes/{quiz_id}/attempt", json=payload)
+    assert first.status_code == 200
+    assert first.json()["correct"] is True
+    assert first.json()["explanation"] == "Example explanation."
+    retry = client.post(f"/v1/quizzes/{quiz_id}/attempt", json=payload)
+    assert retry.status_code == 200
+    assert retry.json()["attemptId"] == first.json()["attemptId"]
+    saved = client.get(f"/v1/quizzes/{quiz_id}/attempt")
+    assert saved.json()["attemptId"] == first.json()["attemptId"]
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt",
+                       json={**payload, "optionId": "b"}).status_code == 409
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt",
+                       json={**payload, "idempotencyKey": "different-key"}).status_code == 409
+
+
+def test_invalid_or_unrelated_question_is_not_graded(quiz_client):
+    client, quiz_id, version_id = quiz_client
+    payload = {"questionVersionId": str(version_id), "optionId": "unknown",
+               "idempotencyKey": "request-123"}
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json=payload).status_code == 400
+    payload["optionId"] = "a"
+    payload["questionVersionId"] = str(uuid.uuid4())
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json=payload).status_code == 409
+
+
+def test_concurrent_retries_record_one_attempt(quiz_client):
+    client, quiz_id, version_id = quiz_client
+    payload = {"questionVersionId": str(version_id), "optionId": "a",
+               "idempotencyKey": "concurrent-123"}
+    barrier = Barrier(2)
+
+    def submit():
+        barrier.wait()
+        return client.post(f"/v1/quizzes/{quiz_id}/attempt", json=payload)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = list(executor.map(lambda _: submit(), range(2)))
+    assert [response.status_code for response in responses] == [200, 200]
+    assert responses[0].json()["attemptId"] == responses[1].json()["attemptId"]
+
+
+def test_draft_question_is_not_public(quiz_client):
+    client, quiz_id, version_id = quiz_client
+    with Session(get_engine(settings.database_url)) as session:
+        question = session.get(QuestionVersion, version_id)
+        question.status = "DRAFT"
+        session.commit()
+    assert client.get(f"/v1/quizzes/{quiz_id}").status_code == 404
+    assert client.get(f"/v1/quizzes/{quiz_id}/attempt").status_code == 404
+
+
+def test_bootstrap_does_not_invent_terms_acceptance(quiz_client):
+    client, _, _ = quiz_client
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "new-user"}
+    response = client.post("/v1/me/bootstrap")
+    assert response.status_code == 200
+    assert response.json()["termsAccepted"] is False
+
+
+def test_seed_creates_a_linked_demo_idempotently(quiz_client):
+    seed()
+    seed()
+    with Session(get_engine(settings.database_url)) as session:
+        quiz = session.get(Quiz, QUIZ_ID)
+        assert quiz.question_version_id == VERSION_ID
+        assert quiz.lifecycle == "DEMO"
+        for _, version_id, quiz_id, *_ in DEMO_QUESTIONS:
+            assert session.get(Quiz, quiz_id).question_version_id == version_id
+
+
+def test_feed_filters_paginates_and_protects_results(quiz_client):
+    client, quiz_id, version_id = quiz_client
+    seed()
+    guest = client.get("/v1/feed", params={"limit": 1})
+    assert guest.status_code == 200
+    assert guest.headers["cache-control"] == "private, no-store"
+    assert "explanation" not in guest.text
+    assert guest.json()["items"][0]["attempt"] is None
+    assert client.get("/v1/feed?mode=completed").status_code == 401
+    assert client.get("/v1/feed?cursor=invalid").status_code == 400
+
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "test-user"}
+    payload = {"questionVersionId": str(version_id), "optionId": "a",
+               "idempotencyKey": "feed-attempt-123"}
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json=payload).status_code == 200
+    completed = client.get("/v1/feed?mode=completed").json()["items"]
+    assert [item["quiz"]["id"] for item in completed] == [str(quiz_id)]
+    assert completed[0]["attempt"]["explanation"] == "Example explanation."
+    unattempted = client.get("/v1/feed?mode=unattempted").json()["items"]
+    assert len(unattempted) == len(DEMO_QUESTIONS)
+    assert all(item["attempt"] is None for item in unattempted)
+    assert "explanation" not in str(unattempted)
+
+    found = []
+    cursor = None
+    while True:
+        params = {"limit": 2}
+        if cursor:
+            params["cursor"] = cursor
+        response = client.get("/v1/feed", params=params)
+        assert response.status_code == 200
+        result = response.json()
+        found.extend(result["items"])
+        cursor = result["nextCursor"]
+        if not cursor:
+            break
+    assert len(found) == len(DEMO_QUESTIONS) + 1
+    assert len({item["quiz"]["id"] for item in found}) == len(found)
+    assert found[-1]["quiz"]["id"] == str(quiz_id)
+
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "other-user"}
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "other-user"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    assert client.get("/v1/feed?mode=completed").json()["items"] == []
+    assert "Example explanation." not in client.get("/v1/feed").text
+
+    with Session(get_engine(settings.database_url)) as session:
+        version = session.scalar(select(QuestionVersion).where(QuestionVersion.id == version_id))
+        version.status = "DRAFT"
+        session.commit()
+    assert str(quiz_id) not in client.get("/v1/feed").text
+
+
+def test_progress_is_private_and_counts_first_attempts(quiz_client):
+    client, quiz_id, version_id = quiz_client
+    response = client.get("/v1/me/progress")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.json()["firstAttempts"] == 0
+    assert response.json()["accuracyPercent"] is None
+
+    payload = {"questionVersionId": str(version_id), "optionId": "b",
+               "idempotencyKey": "progress-attempt-123"}
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json=payload).status_code == 200
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json=payload).status_code == 200
+    result = client.get("/v1/me/progress").json()
+    assert result["firstAttempts"] == 1
+    assert result["correct"] == 0
+    assert result["accuracyPercent"] == 0
+    assert result["firstAttemptAt"] is not None
+    assert result["lastAttemptAt"] is not None
+
+    seed()
+    assert client.post(f"/v1/quizzes/{QUIZ_ID}/attempt", json={
+        "questionVersionId": str(VERSION_ID), "optionId": "a",
+        "idempotencyKey": "progress-correct-123",
+    }).status_code == 200
+    result = client.get("/v1/me/progress").json()
+    assert result["firstAttempts"] == 2
+    assert result["correct"] == 1
+    assert result["accuracyPercent"] == 50
+
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "other-user"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    assert client.get("/v1/me/progress").json()["firstAttempts"] == 0
+
+
+def test_feed_and_progress_reject_invalid_authentication(quiz_client, monkeypatch):
+    client, _, _ = quiz_client
+    app.dependency_overrides.pop(require_firebase_user)
+    monkeypatch.setattr(settings, "firebase_verification_only", True)
+    get_firebase_app.cache_clear()
+    assert client.get("/v1/me/progress").status_code == 401
+    assert client.get("/v1/feed?mode=completed").status_code == 401
+    assert client.get("/v1/feed", headers={"Authorization": "Bearer invalid"}).status_code == 401
+
+
+@pytest.fixture
+def exam_data(quiz_client):
+    client, _, _ = quiz_client
+    with Session(get_engine(settings.database_url)) as session:
+        authority = ExamAuthority(
+            id=uuid.uuid4(), name="Example Testing Authority", country="IN",
+            official_url="https://example.org/", active=True,
+        )
+        track = ExamTrack(
+            id=uuid.uuid4(), authority_id=authority.id, slug="example-track",
+            title="Example Exam", aliases=["EXM"], languages=["en", "ta"],
+            audience_scope="ADULT", status="PUBLISHED",
+        )
+        hidden_track = ExamTrack(
+            id=uuid.uuid4(), authority_id=authority.id, slug="hidden-track",
+            title="Hidden Exam", aliases=[], languages=["en"],
+            audience_scope="ADULT", status="DRAFT",
+        )
+        child_track = ExamTrack(
+            id=uuid.uuid4(), authority_id=authority.id, slug="school-track",
+            title="School Exam", aliases=[], languages=["en"],
+            audience_scope="MINORS", status="PUBLISHED",
+        )
+        session.add_all([authority, track, hidden_track, child_track])
+        session.flush()
+        reviewer = session.scalar(select(User).where(User.firebase_uid == "test-user"))
+        cycle_ids = [uuid.uuid4() for _ in range(4)]
+        for index, cycle_id in enumerate(cycle_ids):
+            session.add(ExamCycle(
+                id=cycle_id, track_id=track.id, cycle_key=f"test-{index}",
+                title=f"Example cycle {index}", status="ANNOUNCED",
+                review_state="APPROVED" if index < 2 else "DRAFT",
+                timezone="Asia/Kolkata", date_precision="UNKNOWN",
+                source_url="https://example.org/notice" if index != 3 else None,
+                verified_at=datetime.now(timezone.utc) if index != 3 else None,
+                reviewed_by=reviewer.id if index < 2 else None,
+                reviewed_at=datetime.now(timezone.utc) if index < 2 else None,
+            ))
+        session.commit()
+    return client, cycle_ids
+
+
+def test_exam_catalogue_hides_unreviewed_content_and_unknown_dates(exam_data):
+    client, cycle_ids = exam_data
+    response = client.get("/v1/exams", params={"q": "EXM", "country": "in"})
+    assert response.status_code == 200
+    track = response.json()["items"][0]
+    assert track["slug"] == "example-track"
+    assert {cycle["id"] for cycle in track["cycles"]} == {str(cycle_ids[0]), str(cycle_ids[1])}
+    assert track["cycles"][0]["examStart"] is None
+    assert track["cycles"][0]["datePrecision"] == "UNKNOWN"
+    assert track["cycles"][0]["dateCertainty"] == "UNKNOWN"
+    assert client.get("/v1/exams/hidden-track").status_code == 404
+    assert client.get("/v1/exams/school-track").status_code == 404
+    assert client.get(f"/v1/exam-cycles/{cycle_ids[2]}").status_code == 404
+    assert client.get(f"/v1/exam-cycles/{cycle_ids[3]}").status_code == 404
+    assert client.get("/v1/exams", params={"q": "%"}).json()["items"] == []
+
+
+def test_exam_goals_are_private_and_follow_unfollow_is_idempotent(exam_data):
+    client, cycle_ids = exam_data
+    for cycle_id in cycle_ids[:2]:
+        for _ in range(2):
+            response = client.put(f"/v1/me/exam-goals/{cycle_id}", json={})
+            assert response.status_code == 200
+            assert response.headers["cache-control"] == "private, no-store"
+    assert client.put(f"/v1/me/exam-goals/{cycle_ids[0]}",
+                      json={"preferredLanguage": "fr"}).status_code == 422
+    assert client.put(f"/v1/me/exam-goals/{cycle_ids[2]}", json={}).status_code == 404
+    assert len(client.get("/v1/me/exam-goals").json()) == 2
+    assert client.delete(f"/v1/me/exam-goals/{cycle_ids[0]}").status_code == 204
+    assert client.delete(f"/v1/me/exam-goals/{cycle_ids[0]}").status_code == 204
+    assert [goal["cycleId"] for goal in client.get("/v1/me/exam-goals").json()] == [
+        str(cycle_ids[1])
+    ]
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "another-exam-user"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    assert client.get("/v1/me/exam-goals").json() == []
+    assert client.delete(f"/v1/me/exam-goals/{cycle_ids[1]}").status_code == 204
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "test-user"}
+    assert len(client.get("/v1/me/exam-goals").json()) == 1
+
+
+def test_concurrent_follow_creates_one_goal(exam_data):
+    client, cycle_ids = exam_data
+    barrier = Barrier(2)
+
+    def follow():
+        barrier.wait()
+        return client.put(f"/v1/me/exam-goals/{cycle_ids[0]}", json={})
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = list(executor.map(lambda _: follow(), range(2)))
+    assert [response.status_code for response in responses] == [200, 200]
+    with Session(get_engine(settings.database_url)) as session:
+        goals = session.scalars(
+            select(UserExamGoal).where(UserExamGoal.cycle_id == cycle_ids[0])
+        ).all()
+        assert len(goals) == 1
+
+
+def test_exam_dates_require_a_source_and_valid_range(exam_data):
+    _, cycle_ids = exam_data
+    with Session(get_engine(settings.database_url)) as session:
+        cycle = session.get(ExamCycle, cycle_ids[3])
+        cycle.exam_start = datetime(2026, 1, 1).date()
+        cycle.date_precision = "DAY"
+        with pytest.raises(IntegrityError):
+            session.commit()
+
+
+def test_exam_approval_requires_a_reviewer(exam_data):
+    _, cycle_ids = exam_data
+    with Session(get_engine(settings.database_url)) as session:
+        cycle = session.get(ExamCycle, cycle_ids[2])
+        cycle.review_state = "APPROVED"
+        with pytest.raises(IntegrityError):
+            session.commit()
+
+
+def test_exam_date_certainty_is_public_and_requires_a_date(exam_data):
+    client, cycle_ids = exam_data
+    with Session(get_engine(settings.database_url)) as session:
+        cycle = session.get(ExamCycle, cycle_ids[0])
+        cycle.date_certainty = "TENTATIVE"
+        with pytest.raises(IntegrityError):
+            session.commit()
+        session.rollback()
+        cycle = session.get(ExamCycle, cycle_ids[0])
+        cycle.exam_start = datetime(2027, 12, 11).date()
+        cycle.date_precision = "DAY"
+        cycle.date_certainty = "TENTATIVE"
+        cycle.status = "PLANNED"
+        session.commit()
+    result = client.get(f"/v1/exam-cycles/{cycle_ids[0]}")
+    assert result.status_code == 200
+    assert result.json()["examStart"] == "2027-12-11"
+    assert result.json()["dateCertainty"] == "TENTATIVE"
+    with Session(get_engine(settings.database_url)) as session:
+        cycle = session.get(ExamCycle, cycle_ids[0])
+        cycle.date_certainty = "INVALID"
+        with pytest.raises(IntegrityError):
+            session.commit()
+
+
+def test_pilot_track_seed_is_idempotent_and_does_not_invent_cycles(quiz_client):
+    client, _, _ = quiz_client
+    seed_exam_tracks()
+    seed_exam_tracks()
+    items = client.get("/v1/exams").json()["items"]
+    assert {item["slug"] for item in items} == {item[0] for item in PILOT_TRACKS}
+    assert all(item["cycles"] == [] for item in items)
+
+
+@pytest.fixture
+def syllabus_data(exam_data, quiz_client):
+    client, cycle_ids = exam_data
+    _, first_quiz_id, first_version_id = quiz_client
+    now = datetime.now(timezone.utc)
+    with Session(get_engine(settings.database_url)) as session:
+        reviewer = session.scalar(select(User).where(User.firebase_uid == "test-user"))
+        first_version = session.get(QuestionVersion, first_version_id)
+        first_version.reviewed_by = reviewer.id
+        first_version.approved_at = now
+        versions = [
+            SyllabusVersion(
+                id=uuid.uuid4(), cycle_id=cycle_id, version_number=1, scope="Test subset",
+                is_complete=False, is_current=True, review_state="APPROVED",
+                source_url="https://example.org/syllabus", source_sha256="a" * 64,
+                verified_at=now, reviewed_by=reviewer.id, reviewed_at=now,
+            )
+            for cycle_id in cycle_ids[:2]
+        ]
+        session.add_all(versions)
+        session.flush()
+        root = SyllabusNode(
+            id=uuid.uuid4(), version_id=versions[0].id, code="paper",
+            title="Paper", position=0,
+        )
+        session.add(root)
+        session.flush()
+        nodes = [
+            SyllabusNode(
+                id=uuid.uuid4(), version_id=versions[0].id, parent_id=root.id,
+                code=code, title=title, position=index,
+            )
+            for index, (code, title) in enumerate(
+                [("a", "Topic A"), ("b", "Topic B"), ("c", "Unmapped")]
+            )
+        ]
+        other_node = SyllabusNode(
+            id=uuid.uuid4(), version_id=versions[1].id, code="other",
+            title="Other exam topic", position=0,
+        )
+        session.add_all([*nodes, other_node])
+        second_question = Question(id=uuid.uuid4())
+        second_version = QuestionVersion(
+            id=uuid.uuid4(), question_id=second_question.id, version_number=1,
+            question_type="SINGLE_CHOICE", language="en", stem="Second question?",
+            options=[{"id": "a", "text": "Yes"}, {"id": "b", "text": "No"}],
+            status="APPROVED", content_hash="second", approved_at=now, reviewed_by=reviewer.id,
+        )
+        session.add_all([second_question, second_version])
+        session.flush()
+        session.add_all([
+            Quiz(id=uuid.uuid4(), lifecycle="PUBLISHED", visibility="PUBLIC",
+                 question_version_id=first_version_id),
+            Quiz(id=uuid.uuid4(), lifecycle="PUBLISHED", visibility="PUBLIC",
+                 question_version_id=second_version.id),
+            QuestionAnswerKey(
+                question_version_id=second_version.id, answer_data={"option_ids": ["a"]}
+            ),
+        ])
+        for question_id, node_id, state in [
+            (first_version_id, nodes[0].id, "APPROVED"),
+            (second_version.id, nodes[1].id, "APPROVED"),
+            (first_version_id, other_node.id, "APPROVED"),
+            (first_version_id, nodes[2].id, "DRAFT"),
+        ]:
+            session.add(QuestionExamMap(
+                question_version_id=question_id, node_id=node_id, review_state=state,
+                reviewed_by=reviewer.id if state == "APPROVED" else None,
+                reviewed_at=now if state == "APPROVED" else None,
+            ))
+        session.commit()
+        return client, cycle_ids, root.id, [node.id for node in nodes], first_quiz_id
+
+
+def test_syllabus_feed_filters_deduplicates_and_hides_drafts(syllabus_data):
+    client, cycles, root_id, nodes, _ = syllabus_data
+    result = client.get(f"/v1/exam-cycles/{cycles[0]}/syllabus")
+    assert result.status_code == 200
+    assert result.json()["isComplete"] is False
+    assert [node["title"] for node in result.json()["nodes"][0]["children"]] == [
+        "Topic A", "Topic B", "Unmapped",
+    ]
+    assert client.get(f"/v1/exam-cycles/{cycles[2]}/syllabus").status_code == 404
+    assert client.get("/v1/feed", params={"nodeId": str(nodes[0])}).status_code == 422
+    assert client.get("/v1/feed", params={
+        "examCycleId": str(cycles[1]), "nodeId": str(nodes[0]),
+    }).status_code == 404
+    result = client.get("/v1/feed", params={
+        "examCycleId": str(cycles[0]), "nodeId": str(root_id), "limit": 1,
+    }).json()
+    assert len(result["items"]) == 1
+    assert result["syllabusVersionId"]
+    cursor = result["nextCursor"]
+    second = client.get("/v1/feed", params={
+        "examCycleId": str(cycles[0]), "nodeId": str(root_id), "limit": 1, "cursor": cursor,
+    }).json()
+    assert len(second["items"]) == 1
+    assert second["nextCursor"] is None
+    assert result["items"][0]["quiz"]["questionId"] != second["items"][0]["quiz"]["questionId"]
+    assert client.get("/v1/feed", params={
+        "examCycleId": str(cycles[0]), "nodeId": str(nodes[0]), "cursor": cursor,
+    }).status_code == 409
+    assert client.get("/v1/feed", params={
+        "examCycleId": str(cycles[0]), "nodeId": str(nodes[2]),
+    }).json()["items"] == []
+
+
+def test_exam_progress_counts_unmapped_topics_and_shared_attempts_privately(syllabus_data):
+    client, cycles, _, nodes, _ = syllabus_data
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "test-user"}
+    before = client.get(f"/v1/me/exams/{cycles[0]}/dashboard")
+    assert before.headers["cache-control"] == "private, no-store"
+    assert before.json()["eligibleTopics"] == 3
+    assert before.json()["coveredTopics"] == 0
+    assert [topic["mappedQuestions"] for topic in before.json()["topics"]] == [1, 1, 0]
+    feed = client.get("/v1/feed", params={
+        "examCycleId": str(cycles[0]), "nodeId": str(nodes[0]),
+    }).json()
+    quiz = feed["items"][0]["quiz"]
+    response = client.post(f"/v1/quizzes/{quiz['id']}/attempt", json={
+        "questionVersionId": quiz["questionVersionId"], "optionId": "a",
+        "idempotencyKey": "exam-progress-test",
+    })
+    assert response.status_code == 200
+    dashboard = client.get(f"/v1/me/exams/{cycles[0]}/dashboard").json()
+    assert (dashboard["eligibleTopics"], dashboard["coveredTopics"]) == (3, 1)
+    assert (dashboard["firstAttempts"], dashboard["correct"]) == (1, 1)
+    assert dashboard["topics"][2]["accuracyPercent"] is None
+    other_exam = client.get(f"/v1/me/exams/{cycles[1]}/dashboard").json()
+    assert (other_exam["coveredTopics"], other_exam["firstAttempts"]) == (1, 1)
+    shared = client.get("/v1/feed", params={"examCycleId": str(cycles[1])}).json()
+    assert shared["items"][0]["attempt"]["attemptId"] == response.json()["attemptId"]
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "another-user"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    assert client.get(f"/v1/me/exams/{cycles[0]}/dashboard").json()["firstAttempts"] == 0
+
+
+def test_syllabus_approval_and_single_current_version_are_enforced(syllabus_data):
+    _, cycles, _, _, _ = syllabus_data
+    now = datetime.now(timezone.utc)
+    with Session(get_engine(settings.database_url)) as session:
+        reviewer = session.scalar(select(User).where(User.firebase_uid == "test-user"))
+        version = SyllabusVersion(
+            cycle_id=cycles[0], version_number=2, scope="Test",
+            is_complete=False, is_current=True, review_state="APPROVED",
+            source_url="https://example.org/", source_sha256="b" * 64,
+            verified_at=now, reviewed_by=reviewer.id, reviewed_at=now,
+        )
+        session.add(version)
+        with pytest.raises(IntegrityError):
+            session.commit()
+        session.rollback()
+        version = SyllabusVersion(
+            cycle_id=cycles[0], version_number=2, scope="Test",
+            is_complete=False, is_current=False, review_state="APPROVED",
+            source_url=None, source_sha256="b" * 64,
+            verified_at=now, reviewed_by=reviewer.id, reviewed_at=now,
+        )
+        session.add(version)
+        with pytest.raises(IntegrityError):
+            session.commit()
+
+
+def test_pilot_publication_uses_shared_questions_and_refuses_overwrite(quiz_client, monkeypatch):
+    client, _, _ = quiz_client
+    seed_exam_tracks()
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(publish_practice_pilot, "verify_sources", lambda: {
+        slug: now for slug, *_ in publish_practice_pilot.SOURCES
+    })
+    with Session(get_engine(settings.database_url)) as session:
+        reviewer = session.scalar(select(User).where(User.firebase_uid == "test-user"))
+        reviewer_id = reviewer.id
+        cycle_ids = []
+        for slug, key, *_ in publish_practice_pilot.SOURCES:
+            track = session.scalar(select(ExamTrack).where(ExamTrack.slug == slug))
+            cycle = ExamCycle(
+                id=uuid.uuid4(), track_id=track.id, cycle_key=key, title=key,
+                status="ANNOUNCED", review_state="APPROVED", timezone="Asia/Kolkata",
+                date_precision="UNKNOWN", source_url="https://example.org/",
+                verified_at=now, reviewed_by=reviewer.id, reviewed_at=now,
+            )
+            cycle_ids.append(cycle.id)
+            session.add(cycle)
+        session.commit()
+    publish_practice_pilot.publish(reviewer_id)
+    feeds = [
+        client.get("/v1/feed", params={"examCycleId": str(cycle_id)}).json()
+        for cycle_id in cycle_ids
+    ]
+    assert all(len(feed["items"]) == 2 for feed in feeds)
+    assert {item["quiz"]["questionId"] for item in feeds[0]["items"]} == {
+        item["quiz"]["questionId"] for item in feeds[1]["items"]
+    }
+    with pytest.raises(ValueError, match="already exists"):
+        publish_practice_pilot.publish(reviewer_id)

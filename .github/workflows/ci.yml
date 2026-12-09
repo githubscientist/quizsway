@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen --extra dev
+      - run: uv run python -m scripts.export_openapi
+      - run: git diff --exit-code -- openapi.json
+      - run: DATABASE_URL=sqlite:///./ci.db uv run alembic upgrade head
+      - run: uv run ruff check .
+      - run: uv run pytest
+        env:
+          DATABASE_URL: sqlite:///./ci.db
+
+  apps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run generate --workspace @social-quiz/api-client
+      - run: git diff --exit-code -- packages/api-client/src/schema.d.ts
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build --workspace @social-quiz/web
+
