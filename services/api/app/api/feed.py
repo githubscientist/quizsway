@@ -28,6 +28,8 @@ from app.models import (
     QuizComment,
     QuizLike,
     Topic,
+    User,
+    UserFollow,
     UserTopic,
 )
 from app.safety import block_relationship
@@ -117,15 +119,24 @@ def get_feed(
             ])
         if scope == "following":
             if user is None:
-                raise HTTPException(status_code=401, detail="sign in to view followed topics")
-            followed = exists(select(QuestionTopic.topic_id).join(
+                raise HTTPException(status_code=401, detail="sign in to view your following feed")
+            followed_topic = exists(select(QuestionTopic.topic_id).join(
                 UserTopic, UserTopic.topic_id == QuestionTopic.topic_id
             ).join(Topic, Topic.id == QuestionTopic.topic_id).where(
                 QuestionTopic.question_version_id == QuestionVersion.id,
                 UserTopic.user_id == user.id,
                 Topic.active.is_(True),
             ))
-            rank_conditions.append(followed)
+            followed_creator = exists(
+                select(UserFollow.follower_id)
+                .join(User, User.id == UserFollow.followed_id)
+                .where(
+                    UserFollow.follower_id == user.id,
+                    UserFollow.followed_id == Quiz.author_id,
+                    User.state == "ACTIVE",
+                )
+            )
+            rank_conditions.append(or_(followed_topic, followed_creator))
         if rank_conditions:
             ranked = (
                 select(

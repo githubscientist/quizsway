@@ -69,6 +69,24 @@ class UserTopic(Base):
     )
 
 
+class UserFollow(Base):
+    __tablename__ = "user_follows"
+    __table_args__ = (
+        CheckConstraint("follower_id != followed_id", name="ck_user_follow_not_self"),
+        Index("ix_user_follows_followed_follower", "followed_id", "follower_id"),
+    )
+
+    follower_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    followed_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 class QuestionTopic(Base):
     __tablename__ = "question_topics"
     __table_args__ = (Index("ix_question_topics_topic_version", "topic_id", "question_version_id"),)

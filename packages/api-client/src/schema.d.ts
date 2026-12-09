@@ -294,6 +294,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/creators": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Followed Creators */
+        get: operations["followed_creators_v1_me_creators_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/exam-goals": {
         parameters: {
             query?: never;
@@ -556,6 +573,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/users/{creator_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Creator Profile */
+        get: operations["get_creator_profile_v1_users__creator_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/users/{creator_id}/follow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Follow Creator */
+        put: operations["follow_creator_v1_users__creator_id__follow_put"];
+        post?: never;
+        /** Unfollow Creator */
+        delete: operations["unfollow_creator_v1_users__creator_id__follow_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -651,6 +703,27 @@ export interface components {
             quizId: string;
             /** Status */
             status: string;
+        };
+        /** CreatorFollowResponse */
+        CreatorFollowResponse: {
+            /** Followercount */
+            followerCount: number;
+            /** Following */
+            following: boolean;
+        };
+        /** CreatorProfileResponse */
+        CreatorProfileResponse: {
+            /** Displayname */
+            displayName: string;
+            /** Followercount */
+            followerCount: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Quizcount */
+            quizCount: number;
         };
         /** CycleResponse */
         CycleResponse: {
@@ -834,6 +907,10 @@ export interface components {
         };
         /** QuizResponse */
         QuizResponse: {
+            /** Authorid */
+            authorId: string | null;
+            /** Authorlabel */
+            authorLabel: string | null;
             /**
              * Id
              * Format: uuid
@@ -1556,6 +1633,37 @@ export interface operations {
             };
         };
     };
+    followed_creators_v1_me_creators_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_goals_v1_me_exam_goals_get: {
         parameters: {
             query?: never;
@@ -2254,6 +2362,103 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_creator_profile_v1_users__creator_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                creator_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatorProfileResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    follow_creator_v1_users__creator_id__follow_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                creator_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatorFollowResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unfollow_creator_v1_users__creator_id__follow_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                creator_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatorFollowResponse"];
+                };
             };
             /** @description Validation Error */
             422: {

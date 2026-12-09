@@ -466,7 +466,9 @@ export function QuizComments({
                 className={comment.parentId ? "comment-item comment-reply" : "comment-item"}
                 key={comment.id}
               >
-                <p className="comment-author">{comment.authorLabel}</p>
+                <p className="comment-author">
+                  <Link href={`/creators/${comment.authorId}`}>{comment.authorLabel}</Link>
+                </p>
                 {editing?.id === comment.id ? (
                   <form className="comment-form" onSubmit={(event) => void saveEdit(event)}>
                     <label htmlFor={`edit-comment-${comment.id}`}>Edit comment</label>

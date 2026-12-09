@@ -273,6 +273,53 @@
         "title": "CommentResponse",
         "type": "object"
       },
+      "CreatorFollowResponse": {
+        "properties": {
+          "followerCount": {
+            "title": "Followercount",
+            "type": "integer"
+          },
+          "following": {
+            "title": "Following",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "following",
+          "followerCount"
+        ],
+        "title": "CreatorFollowResponse",
+        "type": "object"
+      },
+      "CreatorProfileResponse": {
+        "properties": {
+          "displayName": {
+            "title": "Displayname",
+            "type": "string"
+          },
+          "followerCount": {
+            "title": "Followercount",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "quizCount": {
+            "title": "Quizcount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "displayName",
+          "quizCount",
+          "followerCount"
+        ],
+        "title": "CreatorProfileResponse",
+        "type": "object"
+      },
       "CycleResponse": {
         "properties": {
           "currentSyllabusVersionId": {
@@ -794,6 +841,29 @@
       },
       "QuizResponse": {
         "properties": {
+          "authorId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authorid"
+          },
+          "authorLabel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authorlabel"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -827,6 +897,8 @@
         },
         "required": [
           "id",
+          "authorId",
+          "authorLabel",
           "questionId",
           "questionVersionId",
           "stem",
@@ -2196,6 +2268,60 @@
         ]
       }
     },
+    "/v1/me/creators": {
+      "get": {
+        "operationId": "followed_creators_v1_me_creators_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "title": "Response Followed Creators V1 Me Creators Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Followed Creators",
+        "tags": [
+          "creators"
+        ]
+      }
+    },
     "/v1/me/exam-goals": {
       "get": {
         "operationId": "get_goals_v1_me_exam_goals_get",
@@ -3413,6 +3539,165 @@
         "summary": "Block User",
         "tags": [
           "comments and safety"
+        ]
+      }
+    },
+    "/v1/users/{creator_id}": {
+      "get": {
+        "operationId": "get_creator_profile_v1_users__creator_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "creator_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Creator Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatorProfileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Creator Profile",
+        "tags": [
+          "creators"
+        ]
+      }
+    },
+    "/v1/users/{creator_id}/follow": {
+      "delete": {
+        "operationId": "unfollow_creator_v1_users__creator_id__follow_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "creator_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Creator Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatorFollowResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unfollow Creator",
+        "tags": [
+          "creators"
+        ]
+      },
+      "put": {
+        "operationId": "follow_creator_v1_users__creator_id__follow_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "creator_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Creator Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatorFollowResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Follow Creator",
+        "tags": [
+          "creators"
         ]
       }
     }

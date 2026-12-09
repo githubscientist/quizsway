@@ -37,6 +37,7 @@ from app.models import (
     User,
     UserBlock,
     UserExamGoal,
+    UserFollow,
 )
 from scripts import publish_practice_pilot
 from scripts.seed import DEMO_QUESTIONS, QUIZ_ID, VERSION_ID, seed
@@ -532,6 +533,84 @@ def test_following_pagination_and_inactive_topics(quiz_client):
     assert client.put(f"/v1/topics/{inactive_id}/follow").status_code == 404
     assert str(inactive_id) not in client.get("/v1/me/topics").json()
     assert len(client.get("/v1/feed?scope=following").json()["items"]) == len(DEMO_QUESTIONS) - 1
+
+
+def test_creator_profiles_and_following_feed(quiz_client):
+    client, quiz_id, _ = quiz_client
+    with Session(get_engine(settings.database_url)) as session:
+        creator = User(
+            firebase_uid="creator-user",
+            handle_normalized="creator-user",
+            state="ACTIVE",
+        )
+        session.add(creator)
+        session.flush()
+        creator_id = creator.id
+        quiz = session.get(Quiz, quiz_id)
+        quiz.author_id = creator_id
+        follower_id = session.scalar(select(User.id).where(User.firebase_uid == "test-user"))
+        topic = Topic(slug="creator-posts", name="Creator posts", active=True)
+        session.add(topic)
+        session.flush()
+        topic_id = topic.id
+        session.add(QuestionTopic(question_version_id=quiz.question_version_id, topic_id=topic_id))
+        session.commit()
+
+    profile = client.get(f"/v1/users/{creator_id}")
+    assert profile.status_code == 200
+    assert profile.json() == {
+        "id": str(creator_id),
+        "displayName": f"Learner-{creator_id.hex[:6]}",
+        "quizCount": 1,
+        "followerCount": 0,
+    }
+    assert "creator-user" not in profile.text
+    assert client.get("/v1/me/creators").status_code == 200
+    assert client.get("/v1/me/creators").json() == []
+    assert client.put(f"/v1/users/{follower_id}/follow").status_code == 400
+
+    followed_response = client.put(f"/v1/users/{creator_id}/follow")
+    assert followed_response.status_code == 200
+    assert followed_response.headers["cache-control"] == "private, no-store"
+    assert followed_response.json() == {"following": True, "followerCount": 1}
+    assert client.put(f"/v1/users/{creator_id}/follow").json() == {
+        "following": True,
+        "followerCount": 1,
+    }
+    assert client.put(f"/v1/topics/{topic_id}/follow").status_code == 204
+    assert client.put(f"/v1/topics/{topic_id}/follow").status_code == 204
+    followed = client.get("/v1/me/creators")
+    assert followed.headers["cache-control"] == "private, no-store"
+    assert followed.json() == [str(creator_id)]
+    assert client.get(f"/v1/users/{creator_id}").json()["followerCount"] == 1
+
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "test-user"}
+    feed = client.get("/v1/feed?scope=following")
+    assert feed.status_code == 200
+    assert [item["quiz"]["id"] for item in feed.json()["items"]] == [str(quiz_id)]
+    assert len(feed.json()["items"]) == 1
+    assert feed.json()["items"][0]["quiz"]["authorId"] == str(creator_id)
+    assert feed.json()["items"][0]["quiz"]["authorLabel"] == f"Learner-{creator_id.hex[:6]}"
+
+    unfollowed_response = client.delete(f"/v1/users/{creator_id}/follow")
+    assert unfollowed_response.status_code == 200
+    assert unfollowed_response.headers["cache-control"] == "private, no-store"
+    assert unfollowed_response.json() == {"following": False, "followerCount": 0}
+    assert client.delete(f"/v1/users/{creator_id}/follow").json() == {
+        "following": False,
+        "followerCount": 0,
+    }
+    following_after_unfollow = client.get("/v1/feed?scope=following").json()["items"]
+    assert [item["quiz"]["id"] for item in following_after_unfollow] == [str(quiz_id)]
+    assert client.delete(f"/v1/topics/{topic_id}/follow").status_code == 204
+    assert client.delete(f"/v1/topics/{topic_id}/follow").status_code == 204
+    assert client.get("/v1/me/creators").json() == []
+    assert client.get("/v1/feed?scope=following").json()["items"] == []
+
+    assert client.put(f"/v1/users/{creator_id}/block").status_code == 204
+    assert client.put(f"/v1/users/{creator_id}/follow").status_code == 403
+    with Session(get_engine(settings.database_url)) as session:
+        assert session.query(UserFollow).count() == 0
 
 
 def test_feed_filters_paginates_and_protects_results(quiz_client):

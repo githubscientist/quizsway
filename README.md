@@ -95,13 +95,19 @@ all, unattempted, completed, or incorrect-first-answer questions and see their
 own saved results. The incorrect filter supports exam and topic selections; it
 does not yet offer revision attempts.
 The Topics page lets signed-in users follow and unfollow active social topics.
-The Following feed (`scope=following`) shows questions mapped to followed topics,
-deduplicated by logical question, and can be combined with exam and attempt
-filters. Signed-in users can like and unlike a quiz; counts and the current
+The Following feed (`scope=following`) combines questions mapped to followed
+topics with public quizzes from followed creators, deduplicates by logical
+question, and can be combined with exam and attempt filters. Signed-in users
+can like and unlike a quiz; counts and the current
 user's like state are returned with feed items. Likes are unique per user and
 quiz post. Users can privately save or unsave quizzes and browse a paginated
 Saved list; bookmark state is user-specific and saved quiz responses exclude
 answer keys and explanations.
+
+Quiz cards and discussion authors link to pseudonymous public creator profiles.
+Signed-in learners can follow or unfollow creators. Profiles expose only a
+pseudonymous label and public quiz/follower counts, not Firebase identifiers or
+email addresses. Creator quiz authoring and editorial review are not implemented.
 
 Discussion counts are visible before answering, but comment text and replies
 are returned only after the signed-in learner records a graded first attempt.
@@ -111,8 +117,8 @@ edit or delete their own comments. Quiz, comment, and learner reports are
 available, and blocks hide learners from one another in applicable feeds and
 discussions. Set `MODERATOR_FIREBASE_UIDS` to a comma-separated allowlist of
 Firebase UIDs to enable the local moderation queue; it is empty by default.
-Comment rate limiting, creator following, exam-goal personalization, and the
-blueprint's ranking system remain future work. The first topics contain the
+Comment rate limiting, creator quiz authoring, exam-goal personalization, and
+the blueprint's ranking system remain future work. The first topics contain the
 existing labelled samples and reviewed pilot questions only.
 Initialize or refresh those development mappings after seeding the samples or
 publishing the pilot:

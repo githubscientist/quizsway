@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.bookmarks import router as bookmarks_router
 from app.api.comments import router as comments_router
+from app.api.creators import router as creators_router
 from app.api.exams import router as exams_router
 from app.api.feed import router as feed_router
 from app.api.guidelines import router as guidelines_router
@@ -29,6 +30,7 @@ app.include_router(health_router, prefix="/v1")
 app.include_router(exams_router, prefix="/v1")
 app.include_router(bookmarks_router, prefix="/v1")
 app.include_router(comments_router, prefix="/v1")
+app.include_router(creators_router, prefix="/v1")
 app.include_router(feed_router, prefix="/v1")
 app.include_router(guidelines_router, prefix="/v1")
 app.include_router(me_router, prefix="/v1")

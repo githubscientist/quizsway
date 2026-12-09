@@ -8,6 +8,8 @@ import { useFirebaseAuth } from "./providers/firebase-auth";
 
 type Quiz = {
   id: string;
+  authorId: string | null;
+  authorLabel: string | null;
   questionVersionId: string;
   stem: string;
   options: Array<{ id: string; text: string }>;
@@ -535,7 +537,7 @@ export default function Home() {
                 Following
               </button>
             </div>
-            <p className="feed-hint">Following shows quizzes from your followed topics.{" "}
+            <p className="feed-hint">Following shows quizzes from creators and topics you follow.{" "}
               <Link href="/topics">Explore topics</Link>.
             </p>
           </div>
@@ -633,7 +635,7 @@ export default function Home() {
           ) : null}
           {!feedLoading && visibleFeed?.items.length === 0 && !feedError ? (
             <p className="feed-message">{effectiveScope === "following"
-              ? "No quizzes match your followed topics and filters yet. Explore topics or change filters."
+              ? "No quizzes match your followed creators, topics, and filters yet. Explore topics or change filters."
               : effectiveFilter === "incorrect"
               ? "No incorrect first answers in this selection."
               : "No questions in this filter yet."}</p>
@@ -647,6 +649,11 @@ export default function Home() {
                   <span className="topic-label">{quiz.isDemo ? "SAMPLE QUESTION" : "PRACTICE"}</span>
                   <span className="preview-label">{attempt ? "COMPLETED" : "UNATTEMPTED"}</span>
                 </div>
+                {quiz.authorId && quiz.authorLabel ? (
+                  <p className="creator-byline">
+                    By <Link href={`/creators/${quiz.authorId}`}>{quiz.authorLabel}</Link>
+                  </p>
+                ) : null}
                 <h3 id={`quiz-${quiz.id}`}>{quiz.stem}</h3>
                 <ol aria-label="Answer options" className="answer-list">
                   {quiz.options.map((option) => (

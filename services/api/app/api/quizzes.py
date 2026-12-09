@@ -29,6 +29,8 @@ class OptionResponse(BaseModel):
 
 class QuizResponse(BaseModel):
     id: UUID
+    authorId: Optional[UUID]
+    authorLabel: Optional[str]
     questionId: UUID
     questionVersionId: UUID
     stem: str
@@ -58,6 +60,8 @@ def public_question_condition():
 def quiz_response(quiz: Quiz, question: QuestionVersion) -> QuizResponse:
     return QuizResponse(
         id=quiz.id,
+        authorId=quiz.author_id,
+        authorLabel=f"Learner-{quiz.author_id.hex[:6]}" if quiz.author_id else None,
         questionId=question.question_id,
         questionVersionId=question.id,
         stem=question.stem,

@@ -2,8 +2,6 @@
 
 **Status snapshot:** 2026-12-09
 
-**Code baseline:** `main` at `0f69ee4` (`Add spoiler-safe quiz discussions`)
-
 **Product source:** `Social_Quiz_Platform_AI_Agent_Blueprint_v1_1.pdf`, especially
 pages 33–48. Version 1.1 supersedes conflicting milestone order in version 1.0.
 
@@ -59,11 +57,13 @@ configure a production cloud deployment.
 - [x] Social topic discovery/follows and a Following feed filtered by followed
   topics.
 - [x] Per-quiz-post likes and private bookmarks/Saved list.
+- [x] Pseudonymous public creator profiles and idempotent creator follows;
+  Following includes quizzes from followed creators as well as topics.
 - [x] Spoiler-safe discussion counts; comment bodies unlock after a graded
   attempt. Guidelines acceptance, plain-text comments, one reply level,
   author edit/delete, reporting, blocking, and moderator queue API exist.
 - [x] API regression coverage and web/API checks were run for these slices.
-  The local live database is at migration `0010_comments_safety`; the latest
+  The local live database is at migration `0011_creator_follows`; the latest
   feature commit is pushed to GitHub.
 
 ### Important current limits
@@ -71,8 +71,8 @@ configure a production cloud deployment.
 - [~] The reviewed exam pilot is deliberately small: two selected tracks,
   partial syllabuses and a small set of reviewed questions. It is not complete
   syllabus coverage or the blueprint's proposed pilot bank.
-- [~] Topic following exists, but following individual creators, public
-  profiles, and creator publishing do not.
+- [~] Creator profiles/follows now exist, but creator quiz authoring and
+  editorial publishing do not.
 - [~] Reporting/blocking has API and learner UI support, but there is no
   moderator web console or staffed public moderation operation.
 - [~] The mobile app is a static preview and cannot yet sign in, fetch the
@@ -148,8 +148,8 @@ overwrite first attempts.
 
 **Already in place:** catalogue/search, selected tracks and reviewed cycles,
 private exam goals, date certainty, partial versioned syllabus pilot, topic
-mapping, exam/topic filters, social topic follows, Following feed, likes, and
-bookmarks.
+mapping, exam/topic filters, social topic follows, creator follows/profiles,
+Following feed, likes, and bookmarks.
 
 - [ ] Complete the exam-cycle detail and verified notice history: authority
   source, source publication/retrieval/check times, checksum, certainty,
@@ -167,8 +167,10 @@ bookmarks.
 - [ ] Verify overlapping exam feeds deduplicate the same logical question and
   share the learner's valid first attempt without double-counting engagement
   or progress.
-- [ ] Add creator follows and public learner/creator profiles so the social
-  feed can follow both topics and people.
+- [x] Add creator follows and pseudonymous public profiles; creator-authored
+  quiz posts now join topic-mapped questions in the Following feed. API tests
+  cover follow/unfollow, profile privacy, block denial, and topic/creator feed
+  union without duplicate quiz entries.
 - [ ] Add stable quiz-post sharing links and safe previews; do not expose answer
   keys, explanations, private results, or unsafe redirect targets in previews.
 - [ ] Improve discovery filters for authority, subject, region, cycle status,
@@ -311,7 +313,7 @@ every scenario has passed on every target platform.
 | A02 Answer privacy | `[~]` | API DTOs omit answer keys before attempt and comments are spoiler-gated. Inspect API, HTML, metadata, caching, and share previews for leaks. |
 | A03 Grading and restore | `[~]` | Server grading, first-attempt persistence, reload restore, explanations, and filters exist. Verify correct/wrong fixtures and a second device/session. |
 | A04 Idempotency | `[~]` | Idempotent first-attempt handling and focused regression tests exist. Reconfirm concurrent PostgreSQL duplicates, network retry, changed payload conflict, and no duplicate counters/XP. |
-| A05 Likes/saves/follows/blocks | `[~]` | Likes, bookmarks, topic and exam follows, and blocks exist. Add creator follows; verify repeat/undo counts and every prohibited blocked interaction. |
+| A05 Likes/saves/follows/blocks | `[~]` | Likes, bookmarks, topic, exam, and creator follows, plus blocks exist. Verify repeat/undo counts and every prohibited blocked interaction. |
 | A06 Comments | `[~]` | Attempt gate, replies, reports, edits/deletes, and blocking exist. Verify stable pagination, hidden/deleted body privacy, reports, and cross-exam behavior. |
 | A07 Creator review | `[ ]` | Build private drafts, invalid-template rejection, moderator approval, immutable versions, and history. |
 | A08 Dashboard | `[~]` | Basic first-attempt counts/accuracy exist. Add fixture-verified streak/XP/timezone/zero-attempt semantics; revision behavior remains deferred. |
@@ -351,5 +353,5 @@ every scenario has passed on every target platform.
 
 When completing a task, update its checkbox and acceptance-test row in the same
 change. Include the migration/API/UI/test evidence or reason for deferral. Keep
-this roadmap consistent with `README.md`; update the snapshot date and baseline
-commit after a roadmap change is pushed.
+this roadmap consistent with `README.md` and update its snapshot date when the
+roadmap itself materially changes.
