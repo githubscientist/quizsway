@@ -33,6 +33,7 @@ export function SiteHeader() {
         <nav aria-label="Main navigation" className="main-nav">
           <Link href="/#practice">Practice</Link>
           <Link href="/topics">Topics</Link>
+          <Link href="/saved">Saved</Link>
           <Link href="/exams">Exams</Link>
           <Link href="/#dashboard">Dashboard</Link>
         </nav>

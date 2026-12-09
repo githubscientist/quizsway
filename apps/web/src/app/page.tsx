@@ -26,6 +26,7 @@ type FeedItem = {
   attempt: Attempt | null;
   likeCount: number;
   likedByMe: boolean;
+  bookmarkedByMe: boolean;
 };
 type FeedResponse = { items: FeedItem[]; nextCursor: string | null };
 type Filter = "all" | "unattempted" | "completed" | "incorrect";
@@ -107,6 +108,8 @@ export default function Home() {
   const [quizErrors, setQuizErrors] = useState<Record<string, string>>({});
   const [likeBusyId, setLikeBusyId] = useState<string | null>(null);
   const [likeErrors, setLikeErrors] = useState<Record<string, string>>({});
+  const [bookmarkBusyId, setBookmarkBusyId] = useState<string | null>(null);
+  const [bookmarkErrors, setBookmarkErrors] = useState<Record<string, string>>({});
   const [progress, setProgress] = useState<{ uid: string; data: Progress } | null>(null);
   const [progressError, setProgressError] = useState("");
   const [progressVersion, setProgressVersion] = useState(0);
@@ -461,6 +464,41 @@ export default function Home() {
     }
   }
 
+  async function toggleBookmark(item: FeedItem) {
+    if (!user || !API_BASE_URL || bookmarkBusyId) return;
+    const uid = user.uid;
+    setBookmarkBusyId(item.quiz.id);
+    setBookmarkErrors((previous) => ({ ...previous, [item.quiz.id]: "" }));
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`${API_BASE_URL}/quizzes/${item.quiz.id}/bookmark`, {
+        method: item.bookmarkedByMe ? "DELETE" : "PUT",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error("Could not update your saved quizzes. Please retry.");
+      const state = (await response.json()) as { bookmarked: boolean };
+      if (currentUser.current !== uid) return;
+      setFeed((previous) => previous?.owner === uid
+        ? {
+            ...previous,
+            items: previous.items.map((feedItem) => feedItem.quiz.id === item.quiz.id
+              ? { ...feedItem, bookmarkedByMe: state.bookmarked }
+              : feedItem),
+          }
+        : previous);
+    } catch (error) {
+      if (currentUser.current === uid) {
+        setBookmarkErrors((previous) => ({
+          ...previous,
+          [item.quiz.id]: error instanceof Error
+            ? error.message : "Could not update your saved quizzes.",
+        }));
+      }
+    } finally {
+      setBookmarkBusyId(null);
+    }
+  }
+
   return (
     <main className="page-shell">
       <SiteHeader />
@@ -638,11 +676,27 @@ export default function Home() {
                     {likeBusyId === quiz.id ? "Saving..." : item.likedByMe ? "Unlike" : "Like"}
                     {" · "}{item.likeCount}
                   </button>
+                  <button
+                    type="button"
+                    disabled={!user || Boolean(bookmarkBusyId)}
+                    aria-pressed={item.bookmarkedByMe}
+                    onClick={() => void toggleBookmark(item)}
+                  >
+                    {bookmarkBusyId === quiz.id
+                      ? "Saving..." : item.bookmarkedByMe ? "Unsave" : "Save"}
+                  </button>
                 </div>
                 {likeErrors[quiz.id] ? (
                   <p className="preview-note auth-error" role="alert">{likeErrors[quiz.id]}</p>
                 ) : !user ? (
-                  <p className="preview-note"><Link href="/signin">Sign in</Link> to like this quiz.</p>
+                  <p className="preview-note">
+                    <Link href="/signin">Sign in</Link> to like or save this quiz.
+                  </p>
+                ) : null}
+                {bookmarkErrors[quiz.id] ? (
+                  <p className="preview-note auth-error" role="alert">
+                    {bookmarkErrors[quiz.id]}
+                  </p>
                 ) : null}
               </article>
               );

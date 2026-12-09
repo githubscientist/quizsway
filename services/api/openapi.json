@@ -48,6 +48,47 @@
         "title": "AttemptResponse",
         "type": "object"
       },
+      "BookmarkResponse": {
+        "properties": {
+          "bookmarked": {
+            "title": "Bookmarked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "bookmarked"
+        ],
+        "title": "BookmarkResponse",
+        "type": "object"
+      },
+      "BookmarksResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SavedQuiz"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "title": "BookmarksResponse",
+        "type": "object"
+      },
       "CatalogueResponse": {
         "properties": {
           "items": {
@@ -252,6 +293,10 @@
               }
             ]
           },
+          "bookmarkedByMe": {
+            "title": "Bookmarkedbyme",
+            "type": "boolean"
+          },
           "likeCount": {
             "title": "Likecount",
             "type": "integer"
@@ -268,7 +313,8 @@
           "quiz",
           "attempt",
           "likeCount",
-          "likedByMe"
+          "likedByMe",
+          "bookmarkedByMe"
         ],
         "title": "FeedItem",
         "type": "object"
@@ -588,6 +634,23 @@
           "isDemo"
         ],
         "title": "QuizResponse",
+        "type": "object"
+      },
+      "SavedQuiz": {
+        "properties": {
+          "bookmarkId": {
+            "title": "Bookmarkid",
+            "type": "integer"
+          },
+          "quiz": {
+            "$ref": "#/components/schemas/QuizResponse"
+          }
+        },
+        "required": [
+          "quiz",
+          "bookmarkId"
+        ],
+        "title": "SavedQuiz",
         "type": "object"
       },
       "SubmitRequest": {
@@ -1218,6 +1281,83 @@
         ]
       }
     },
+    "/v1/me/bookmarks": {
+      "get": {
+        "operationId": "list_bookmarks_v1_me_bookmarks_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookmarksResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Bookmarks",
+        "tags": [
+          "bookmarks"
+        ]
+      }
+    },
     "/v1/me/bootstrap": {
       "post": {
         "operationId": "bootstrap_v1_me_bootstrap_post",
@@ -1769,6 +1909,122 @@
         "summary": "Submit Attempt",
         "tags": [
           "quizzes"
+        ]
+      }
+    },
+    "/v1/quizzes/{quiz_id}/bookmark": {
+      "delete": {
+        "operationId": "remove_bookmark_v1_quizzes__quiz_id__bookmark_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quiz_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quiz Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookmarkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Bookmark",
+        "tags": [
+          "bookmarks"
+        ]
+      },
+      "put": {
+        "operationId": "bookmark_quiz_v1_quizzes__quiz_id__bookmark_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quiz_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quiz Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookmarkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bookmark Quiz",
+        "tags": [
+          "bookmarks"
         ]
       }
     },

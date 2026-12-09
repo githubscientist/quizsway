@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.bookmarks import router as bookmarks_router
 from app.api.exams import router as exams_router
 from app.api.feed import router as feed_router
 from app.api.health import router as health_router
@@ -24,6 +25,7 @@ app.add_middleware(
 )
 app.include_router(health_router, prefix="/v1")
 app.include_router(exams_router, prefix="/v1")
+app.include_router(bookmarks_router, prefix="/v1")
 app.include_router(feed_router, prefix="/v1")
 app.include_router(me_router, prefix="/v1")
 app.include_router(quizzes_router, prefix="/v1")

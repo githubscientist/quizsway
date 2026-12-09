@@ -26,6 +26,7 @@ from app.models import (
     QuestionTopic,
     QuestionVersion,
     Quiz,
+    QuizBookmark,
     QuizLike,
     SyllabusNode,
     SyllabusVersion,
@@ -131,6 +132,99 @@ def test_quiz_likes_are_private_idempotent_and_counted(quiz_client):
     with Session(get_engine(settings.database_url)) as session:
         assert session.query(QuizLike).count() == 1
     assert client.put(f"/v1/quizzes/{uuid.uuid4()}/like").status_code == 404
+
+
+def test_bookmarks_are_private_idempotent_paginated_and_answer_safe(quiz_client):
+    client, quiz_id, _ = quiz_client
+    app.dependency_overrides.pop(require_firebase_user)
+    assert client.get("/v1/me/bookmarks").status_code == 401
+    assert client.put(f"/v1/quizzes/{quiz_id}/bookmark").status_code == 401
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "test-user"}
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "test-user"}
+
+    second_question_id, second_version_id, second_quiz_id = (
+        uuid.uuid4() for _ in range(3)
+    )
+    with Session(get_engine(settings.database_url)) as session:
+        session.add(Question(id=second_question_id))
+        session.add(QuestionVersion(
+            id=second_version_id,
+            question_id=second_question_id,
+            version_number=1,
+            question_type="SINGLE_CHOICE",
+            language="en",
+            stem="Second saved question?",
+            options=[{"id": "a", "text": "Alpha"}, {"id": "b", "text": "Beta"}],
+            status="APPROVED",
+            content_hash="second-test",
+            explanation="Second private explanation.",
+        ))
+        session.flush()
+        session.add(Quiz(
+            id=second_quiz_id, lifecycle="PUBLISHED", visibility="PUBLIC",
+            question_version_id=second_version_id,
+        ))
+        session.commit()
+
+    saved = client.put(f"/v1/quizzes/{quiz_id}/bookmark")
+    assert saved.status_code == 200
+    assert saved.headers["cache-control"] == "private, no-store"
+    assert saved.json() == {"bookmarked": True}
+    assert client.put(f"/v1/quizzes/{quiz_id}/bookmark").json() == {
+        "bookmarked": True,
+    }
+    assert client.put(f"/v1/quizzes/{second_quiz_id}/bookmark").json() == {
+        "bookmarked": True,
+    }
+
+    first_page = client.get("/v1/me/bookmarks?limit=1")
+    assert first_page.status_code == 200
+    assert first_page.headers["cache-control"] == "private, no-store"
+    assert len(first_page.json()["items"]) == 1
+    assert first_page.json()["nextCursor"]
+    second_page = client.get(
+        f"/v1/me/bookmarks?limit=1&cursor={first_page.json()['nextCursor']}"
+    )
+    pages = first_page.json()["items"] + second_page.json()["items"]
+    assert {item["quiz"]["id"] for item in pages} == {
+        str(quiz_id), str(second_quiz_id),
+    }
+    assert len({item["bookmarkId"] for item in pages}) == 2
+    saved_text = first_page.text + second_page.text
+    assert "explanation" not in saved_text.lower()
+    assert "private explanation" not in saved_text.lower()
+    assert "correct" not in saved_text.lower()
+    feed_items = {
+        item["quiz"]["id"]: item for item in client.get("/v1/feed").json()["items"]
+    }
+    assert feed_items[str(quiz_id)]["bookmarkedByMe"] is True
+
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "other-user"}
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "other-user"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    assert client.get("/v1/me/bookmarks").json()["items"] == []
+    assert all(not item["bookmarkedByMe"] for item in client.get("/v1/feed").json()["items"])
+
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "test-user"}
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "test-user"}
+    removed = client.delete(f"/v1/quizzes/{quiz_id}/bookmark")
+    assert removed.status_code == 200
+    assert removed.json() == {"bookmarked": False}
+    assert client.delete(f"/v1/quizzes/{quiz_id}/bookmark").json() == {
+        "bookmarked": False,
+    }
+    feed_items = {
+        item["quiz"]["id"]: item for item in client.get("/v1/feed").json()["items"]
+    }
+    assert feed_items[str(quiz_id)]["bookmarkedByMe"] is False
+    assert client.get("/v1/me/bookmarks").json()["items"][0]["quiz"]["id"] == str(
+        second_quiz_id
+    )
+    assert client.get("/v1/me/bookmarks?cursor=invalid").status_code == 400
+    assert client.put(f"/v1/quizzes/{uuid.uuid4()}/bookmark").status_code == 404
+
+    with Session(get_engine(settings.database_url)) as session:
+        assert session.query(QuizBookmark).count() == 1
 
 
 def test_attempt_persists_and_retries_are_safe(quiz_client):

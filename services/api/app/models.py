@@ -107,6 +107,22 @@ class QuizLike(Base):
     )
 
 
+class QuizBookmark(Base):
+    __tablename__ = "quiz_bookmarks"
+    __table_args__ = (
+        UniqueConstraint("user_id", "quiz_id", name="uq_quiz_bookmark_user_quiz"),
+        Index("ix_quiz_bookmarks_user_id_id", "user_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    quiz_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("quizzes.id", ondelete="CASCADE"), nullable=False
+    )
+
+
 class QuizAttempt(Base):
     __tablename__ = "quiz_attempts"
     __table_args__ = (

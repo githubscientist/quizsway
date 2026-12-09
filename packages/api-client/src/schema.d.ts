@@ -123,6 +123,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/bookmarks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Bookmarks */
+        get: operations["list_bookmarks_v1_me_bookmarks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/bootstrap": {
         parameters: {
             query?: never;
@@ -261,6 +278,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/quizzes/{quiz_id}/bookmark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Bookmark Quiz */
+        put: operations["bookmark_quiz_v1_quizzes__quiz_id__bookmark_put"];
+        post?: never;
+        /** Remove Bookmark */
+        delete: operations["remove_bookmark_v1_quizzes__quiz_id__bookmark_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/quizzes/{quiz_id}/like": {
         parameters: {
             query?: never;
@@ -339,6 +374,18 @@ export interface components {
             /** Selectedoptionid */
             selectedOptionId: string;
         };
+        /** BookmarkResponse */
+        BookmarkResponse: {
+            /** Bookmarked */
+            bookmarked: boolean;
+        };
+        /** BookmarksResponse */
+        BookmarksResponse: {
+            /** Items */
+            items: components["schemas"]["SavedQuiz"][];
+            /** Nextcursor */
+            nextCursor: string | null;
+        };
         /** CatalogueResponse */
         CatalogueResponse: {
             /** Items */
@@ -412,6 +459,8 @@ export interface components {
         /** FeedItem */
         FeedItem: {
             attempt: components["schemas"]["AttemptResponse"] | null;
+            /** Bookmarkedbyme */
+            bookmarkedByMe: boolean;
             /** Likecount */
             likeCount: number;
             /** Likedbyme */
@@ -531,6 +580,12 @@ export interface components {
             questionVersionId: string;
             /** Stem */
             stem: string;
+        };
+        /** SavedQuiz */
+        SavedQuiz: {
+            /** Bookmarkid */
+            bookmarkId: number;
+            quiz: components["schemas"]["QuizResponse"];
         };
         /** SubmitRequest */
         SubmitRequest: {
@@ -830,6 +885,40 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+        };
+    };
+    list_bookmarks_v1_me_bookmarks_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookmarksResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1149,6 +1238,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AttemptResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bookmark_quiz_v1_quizzes__quiz_id__bookmark_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                quiz_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookmarkResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_bookmark_v1_quizzes__quiz_id__bookmark_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                quiz_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookmarkResponse"];
                 };
             };
             /** @description Validation Error */
