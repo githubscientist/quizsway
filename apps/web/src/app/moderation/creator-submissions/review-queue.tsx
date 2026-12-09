@@ -147,6 +147,7 @@ export function CreatorReviewQueue() {
         <p className="eyebrow">EDITORIAL REVIEW</p>
         <h1 id="review-queue-title">Creator submissions</h1>
         <p>Approval publishes a quiz immediately. Check its answer, explanation, source, and rights statement.</p>
+        <p><Link className="text-link" href="/moderation/reports">Review reported content</Link></p>
         {loading ? <p role="status">Loading account...</p> : !user ? (
           <p><Link className="exam-signin" href="/signin">Sign in to review submissions</Link></p>
         ) : (

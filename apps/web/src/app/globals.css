@@ -638,6 +638,18 @@ a {
   text-underline-offset: 3px;
 }
 
+.report-target-snapshot {
+  margin: 14px 0;
+  padding: 12px;
+  border-left: 3px solid var(--color-border);
+  background: var(--color-soft);
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .creator-review-options {
   display: grid;
   gap: 6px;

@@ -74,15 +74,17 @@ configure a production cloud deployment.
 - [~] Creator drafts and moderator approval/rejection now work for single
   questions. Scheduling, withdrawal, published corrections, and batch imports
   remain unimplemented.
-- [~] Reporting/blocking has API and learner UI support, but there is no
-  moderator web console or staffed public moderation operation.
+- [~] Reporting/blocking has API and learner UI support, and a moderator report
+  queue can resolve reports/remove comments. Audit history, assignment,
+  appeals, broader moderation actions, and staffed operations remain.
 - [~] The mobile app is a static preview and cannot yet sign in, fetch the
   shared feed, submit answers, or use social features.
 - [ ] No production hosting, recurring database backup/PITR, public launch,
   account deletion/export workflow, full editorial CMS, or release approval
   has been completed.
-- [ ] The web app has no public answer-safe share/deep-link flow, search
-  engine landing-page strategy, or campaign attribution implementation.
+- [~] Public quizzes have answer-safe web share pages and exact-quiz practice
+  links; native app/deep links, crawler-level preview verification, search
+  landing-page strategy, and campaign attribution remain.
 
 ## Milestones and remaining work
 
@@ -195,9 +197,11 @@ are enforced.
 acceptance, soft deletion/edit history, report snapshots, block-aware feed and
 interaction checks, report-resolution API, and creator draft/review screens.
 
-- [ ] Build a role-protected moderator console to review reports, preserve
+- [~] Build a role-protected moderator console to review reports, preserve
   evidence, view snapshots/history, assign outcomes, remove content, record
-  reasons, and audit moderator actions. Non-moderators must fail closed.
+  reasons, and audit moderator actions. The report queue can review/resolve
+  reports and remove comments with a reason; assignment, audit history, broader
+  actions, and non-moderator failure evidence remain.
 - [ ] Define and implement abuse quotas/rate limits for comment, report, and
   other write endpoints, with safe retries and user-visible errors.
 - [x] Add a first editorial slice: private single-choice drafts, creator
@@ -325,7 +329,7 @@ every scenario has passed on every target platform.
 | A07 Creator review | `[~]` | Private single-choice drafts, input validation, source/rights attestation, moderator approval/rejection, review notes, and immutable approved versions exist. Add scheduling, published corrections/withdrawal, broader templates/imports, and full editorial history. |
 | A08 Dashboard | `[~]` | Basic first-attempt counts/accuracy exist. Add fixture-verified streak/XP/timezone/zero-attempt semantics; revision behavior remains deferred. |
 | A09 Sharing | `[~]` | Stable web share URLs, answer-safe Open Graph metadata, exact-quiz practice links, and private-draft hiding exist. Add native app/deep links and crawler-level preview verification. |
-| A10 Safety/deletion | `[~]` | Report/block and moderator API exist. Add moderator UI/authorization audit, export/deletion, revocation, retention, and completion evidence. |
+| A10 Safety/deletion | `[~]` | Report/block, moderator API, and initial report-review UI exist. Add audit history, authorization evidence, export/deletion, revocation, retention, and completion evidence. |
 | A11 Accessibility | `[ ]` | Test keyboard, screen reader, labels, 48 dp Android targets, scaling, dark mode, non-colour states, and offline recovery on web and mobile. |
 | A12 Release operations | `[ ]` | Staging load/security tests, restore rehearsal, secret/dependency scans, and signed Android AAB/device tests remain. |
 | A13 Monetization | `Deferred` | No ads/billing enabled. If enabled later, pass consent, labeling/frequency, purchase/refund/renewal/restore, and quota/cost tests first. |
