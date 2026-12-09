@@ -24,6 +24,7 @@ from app.models import (
     Question,
     QuestionAnswerKey,
     QuestionExamMap,
+    QuestionReference,
     QuestionTopic,
     QuestionVersion,
     Quiz,
@@ -611,6 +612,175 @@ def test_creator_profiles_and_following_feed(quiz_client):
     assert client.put(f"/v1/users/{creator_id}/follow").status_code == 403
     with Session(get_engine(settings.database_url)) as session:
         assert session.query(UserFollow).count() == 0
+
+
+CREATOR_DRAFT = {
+    "stem": "Which value is two plus two?",
+    "options": [{"id": "a", "text": "3"}, {"id": "b", "text": "4"}],
+    "correctOptionId": "b",
+    "explanation": "Adding two and two gives four.",
+    "language": "en",
+    "difficulty": "BEGINNER",
+    "sourceTitle": "Original work",
+    "sourceUrl": "https://example.org/source",
+    "rightsStatement": "This is original work created by me.",
+}
+
+
+def test_creator_draft_is_private_until_moderator_approval(quiz_client, monkeypatch):
+    client, _, _ = quiz_client
+    invalid = {**CREATOR_DRAFT, "options": [
+        {"id": "a", "text": "3"}, {"id": "a", "text": "4"},
+    ]}
+    assert client.post("/v1/me/creator-drafts", json=invalid).status_code == 422
+    invalid_url = {**CREATOR_DRAFT, "sourceUrl": "http://example.org/source"}
+    assert client.post("/v1/me/creator-drafts", json=invalid_url).status_code == 422
+
+    created = client.post("/v1/me/creator-drafts", json=CREATOR_DRAFT)
+    assert created.status_code == 201
+    assert created.headers["cache-control"] == "private, no-store"
+    draft = created.json()
+    quiz_id = draft["quizId"]
+    version_id = draft["versionId"]
+    assert draft["status"] == "DRAFT"
+    assert draft["correctOptionId"] == "b"
+    assert client.get("/v1/me/creator-drafts").json()[0]["quizId"] == quiz_id
+    public_ids = {item["quiz"]["id"] for item in client.get("/v1/feed").json()["items"]}
+    assert quiz_id not in public_ids
+    assert client.get(f"/v1/quizzes/{quiz_id}").status_code == 404
+
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "other-user"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    assert client.get("/v1/me/creator-drafts").json() == []
+    assert client.put(f"/v1/me/creator-drafts/{quiz_id}", json=CREATOR_DRAFT).status_code == 404
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "test-user"}
+
+    assert client.post(
+        f"/v1/me/creator-drafts/{quiz_id}/submit",
+        json={"rightsAttested": False},
+    ).status_code == 422
+    submitted = client.post(
+        f"/v1/me/creator-drafts/{quiz_id}/submit",
+        json={"rightsAttested": True},
+    )
+    assert submitted.status_code == 200
+    assert submitted.json()["status"] == "SUBMITTED"
+    assert client.put(
+        f"/v1/me/creator-drafts/{quiz_id}", json=CREATOR_DRAFT
+    ).status_code == 409
+    assert client.get(f"/v1/quizzes/{quiz_id}").status_code == 404
+
+    monkeypatch.setattr(settings, "moderator_firebase_uids", "test-user")
+    assert client.post(
+        f"/v1/admin/creator-submissions/{version_id}/approve",
+        json={"reviewNote": None},
+    ).status_code == 403
+    monkeypatch.setattr(settings, "moderator_firebase_uids", "moderator-user")
+    assert client.get("/v1/admin/creator-submissions").status_code == 403
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "moderator-user"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    queue = client.get("/v1/admin/creator-submissions")
+    assert queue.status_code == 200
+    assert queue.headers["cache-control"] == "private, no-store"
+    assert queue.json()[0]["versionId"] == version_id
+    assert queue.json()[0]["correctOptionId"] == "b"
+    assert queue.json()[0]["creatorLabel"].startswith("Learner-")
+    approved = client.post(
+        f"/v1/admin/creator-submissions/{version_id}/approve",
+        json={"reviewNote": "Answer and source reviewed."},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "PUBLISHED"
+    assert client.get("/v1/admin/creator-submissions").json() == []
+
+    public_quiz = client.get(f"/v1/quizzes/{quiz_id}")
+    assert public_quiz.status_code == 200
+    assert public_quiz.json()["stem"] == CREATOR_DRAFT["stem"]
+    assert public_quiz.json()["authorLabel"].startswith("Learner-")
+    assert "correctOptionId" not in public_quiz.json()
+    assert "explanation" not in public_quiz.json()
+    assert "rightsStatement" not in public_quiz.json()
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "test-user"}
+    assert client.put(
+        f"/v1/me/creator-drafts/{quiz_id}",
+        json={**CREATOR_DRAFT, "stem": "Changed after approval?"},
+    ).status_code == 409
+    with Session(get_engine(settings.database_url)) as session:
+        version = session.get(QuestionVersion, uuid.UUID(version_id))
+        assert version.status == "APPROVED"
+        assert version.rights_attested_at is not None
+        assert version.reviewed_at is not None
+        assert version.review_notes == "Answer and source reviewed."
+        assert version.reviewed_by is not None
+        assert session.query(QuestionReference).filter_by(
+            question_version_id=uuid.UUID(version_id)
+        ).one().source_url == CREATOR_DRAFT["sourceUrl"]
+
+
+def test_rejected_creator_submission_keeps_review_history_for_revision(quiz_client, monkeypatch):
+    client, _, _ = quiz_client
+    created = client.post("/v1/me/creator-drafts", json=CREATOR_DRAFT)
+    quiz_id = created.json()["quizId"]
+    first_version_id = created.json()["versionId"]
+    assert client.post(
+        f"/v1/me/creator-drafts/{quiz_id}/submit",
+        json={"rightsAttested": True},
+    ).status_code == 200
+
+    monkeypatch.setattr(settings, "moderator_firebase_uids", "moderator-user")
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "moderator-user"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    assert client.post(
+        f"/v1/admin/creator-submissions/{first_version_id}/reject",
+        json={"reviewNote": "No."},
+    ).status_code == 422
+    rejected = client.post(
+        f"/v1/admin/creator-submissions/{first_version_id}/reject",
+        json={"reviewNote": "Please verify the explanation."},
+    )
+    assert rejected.status_code == 200
+    assert rejected.json()["status"] == "REJECTED"
+    assert client.get(f"/v1/quizzes/{quiz_id}").status_code == 404
+
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "test-user"}
+    drafts = client.get("/v1/me/creator-drafts")
+    assert drafts.json()[0]["reviewNotes"] == "Please verify the explanation."
+    revision_payload = {
+        **CREATOR_DRAFT,
+        "stem": "Which number results from adding two and two?",
+        "correctOptionId": "a",
+    }
+    revised = client.post(
+        f"/v1/me/creator-drafts/{quiz_id}/revise", json=revision_payload
+    )
+    assert revised.status_code == 200
+    assert revised.json()["status"] == "DRAFT"
+    second_version_id = revised.json()["versionId"]
+    assert second_version_id != first_version_id
+    updated = client.put(
+        f"/v1/me/creator-drafts/{quiz_id}",
+        json={**revision_payload, "explanation": "The sum is four."},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["versionId"] == second_version_id
+    assert updated.json()["correctOptionId"] == "a"
+    assert client.post(
+        f"/v1/me/creator-drafts/{quiz_id}/submit",
+        json={"rightsAttested": True},
+    ).status_code == 200
+    assert client.put(
+        f"/v1/me/creator-drafts/{quiz_id}", json=revision_payload
+    ).status_code == 409
+
+    with Session(get_engine(settings.database_url)) as session:
+        first_version = session.get(QuestionVersion, uuid.UUID(first_version_id))
+        second_version = session.get(QuestionVersion, uuid.UUID(second_version_id))
+        quiz = session.get(Quiz, uuid.UUID(quiz_id))
+        assert first_version.status == "REJECTED"
+        assert first_version.review_notes == "Please verify the explanation."
+        assert second_version.supersedes_id == uuid.UUID(first_version_id)
+        assert second_version.status == "SUBMITTED"
+        assert quiz.question_version_id == uuid.UUID(second_version_id)
 
 
 def test_feed_filters_paginates_and_protects_results(quiz_client):

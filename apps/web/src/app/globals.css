@@ -351,6 +351,217 @@ a {
   margin: 10px 0 20px;
 }
 
+.creator-studio-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(240px, 0.85fr);
+  align-items: start;
+  gap: 20px;
+  margin-top: 28px;
+}
+
+.creator-studio-form,
+.creator-draft-card,
+.creator-review-card {
+  min-width: 0;
+  padding: 22px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.creator-studio-form {
+  display: grid;
+  gap: 10px;
+}
+
+.creator-studio-form h2,
+.creator-draft-list h2 {
+  margin: 0 0 8px;
+  font-size: 21px;
+}
+
+.creator-studio-form > label,
+.creator-review-card > label,
+.creator-form-grid label {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.creator-studio-form input:not([type="checkbox"]),
+.creator-studio-form select,
+.creator-studio-form textarea,
+.creator-review-card textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.creator-studio-form textarea,
+.creator-review-card textarea {
+  min-height: 86px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.creator-option-fieldset {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 4px 0;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+}
+
+.creator-option-fieldset legend {
+  padding: 0 5px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.creator-option-row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.creator-option-row input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+}
+
+.creator-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.creator-attestation {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 4px 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.creator-attestation input {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.creator-form-actions,
+.creator-draft-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.creator-form-actions button,
+.creator-secondary-button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-accent);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.creator-form-actions button:disabled,
+.creator-secondary-button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.creator-form-actions .creator-secondary-button,
+.creator-secondary-button {
+  background: var(--color-surface);
+}
+
+.creator-draft-list,
+.creator-review-list {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+
+.creator-draft-card h3 {
+  margin: 12px 0;
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.creator-draft-heading {
+  justify-content: space-between;
+  color: var(--color-muted);
+  font-size: 10px;
+}
+
+.creator-review-card h2 {
+  margin: 14px 0;
+  font-size: 21px;
+  line-height: 1.4;
+}
+
+.creator-review-card p,
+.creator-review-card li,
+.creator-review-note,
+.creator-preview-note {
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.creator-review-card a,
+.creator-review-note {
+  overflow-wrap: anywhere;
+}
+
+.creator-review-card a {
+  color: var(--color-accent-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.creator-review-options {
+  display: grid;
+  gap: 6px;
+  padding-left: 22px;
+}
+
+.creator-notice {
+  color: var(--color-accent-ink);
+  font-size: 13px;
+}
+
+.creator-preview-note {
+  margin-top: 18px;
+}
+
 .exam-page > p:not(.eyebrow),
 .exam-empty p,
 .exam-card p {
@@ -1029,6 +1240,14 @@ a {
   .learning-layout {
     grid-template-columns: 1fr;
     gap: 32px;
+  }
+
+  .creator-studio-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .creator-form-grid {
+    grid-template-columns: 1fr;
   }
 
   .hero {

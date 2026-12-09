@@ -21,6 +21,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/creator-submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Creator Submissions */
+        get: operations["list_creator_submissions_v1_admin_creator_submissions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/creator-submissions/{version_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve Creator Submission */
+        post: operations["approve_creator_submission_v1_admin_creator_submissions__version_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/creator-submissions/{version_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject Creator Submission */
+        post: operations["reject_creator_submission_v1_admin_creator_submissions__version_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/reports": {
         parameters: {
             query?: never;
@@ -288,6 +339,75 @@ export interface paths {
         put?: never;
         /** Accept Community Guidelines */
         post: operations["accept_community_guidelines_v1_me_community_guidelines_accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/creator-drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Creator Drafts */
+        get: operations["list_creator_drafts_v1_me_creator_drafts_get"];
+        put?: never;
+        /** Create Creator Draft */
+        post: operations["create_creator_draft_v1_me_creator_drafts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/creator-drafts/{quiz_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Creator Draft */
+        put: operations["update_creator_draft_v1_me_creator_drafts__quiz_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/creator-drafts/{quiz_id}/revise": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revise Rejected Draft */
+        post: operations["revise_rejected_draft_v1_me_creator_drafts__quiz_id__revise_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/creator-drafts/{quiz_id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit Creator Draft */
+        post: operations["submit_creator_draft_v1_me_creator_drafts__quiz_id__submit_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -704,6 +824,70 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** CreatorDraftRequest */
+        CreatorDraftRequest: {
+            /** Correctoptionid */
+            correctOptionId: string;
+            /** Difficulty */
+            difficulty?: ("BEGINNER" | "INTERMEDIATE" | "ADVANCED") | null;
+            /** Explanation */
+            explanation: string;
+            /**
+             * Language
+             * @default en
+             * @enum {string}
+             */
+            language: "en" | "ta";
+            /** Options */
+            options: components["schemas"]["DraftOption"][];
+            /** Rightsstatement */
+            rightsStatement?: string | null;
+            /** Sourcetitle */
+            sourceTitle?: string | null;
+            /** Sourceurl */
+            sourceUrl?: string | null;
+            /** Stem */
+            stem: string;
+        };
+        /** CreatorDraftResponse */
+        CreatorDraftResponse: {
+            /** Correctoptionid */
+            correctOptionId: string | null;
+            /** Difficulty */
+            difficulty: string | null;
+            /** Explanation */
+            explanation: string | null;
+            /** Language */
+            language: string;
+            /** Options */
+            options: components["schemas"]["DraftOption"][];
+            /**
+             * Quizid
+             * Format: uuid
+             */
+            quizId: string;
+            /** Reviewnotes */
+            reviewNotes: string | null;
+            /** Reviewedat */
+            reviewedAt: string | null;
+            /** Rightsstatement */
+            rightsStatement: string | null;
+            /** Sourcetitle */
+            sourceTitle: string | null;
+            /** Sourceurl */
+            sourceUrl: string | null;
+            /** Status */
+            status: string;
+            /** Stem */
+            stem: string;
+            /** Submittedat */
+            submittedAt: string | null;
+            /**
+             * Versionid
+             * Format: uuid
+             */
+            versionId: string;
+        };
         /** CreatorFollowResponse */
         CreatorFollowResponse: {
             /** Followercount */
@@ -758,6 +942,18 @@ export interface components {
              * Format: date-time
              */
             verifiedAt: string;
+        };
+        /** DraftOption */
+        DraftOption: {
+            /** Id */
+            id: string;
+            /** Text */
+            text: string;
+        };
+        /** DraftSubmissionRequest */
+        DraftSubmissionRequest: {
+            /** Rightsattested */
+            rightsAttested: boolean;
         };
         /** ExamDashboard */
         ExamDashboard: {
@@ -933,6 +1129,11 @@ export interface components {
             /** Stem */
             stem: string;
         };
+        /** RejectionRequest */
+        RejectionRequest: {
+            /** Reviewnote */
+            reviewNote: string;
+        };
         /** ReportCreate */
         ReportCreate: {
             /** Details */
@@ -979,6 +1180,57 @@ export interface components {
             targetId: string;
             /** Targettype */
             targetType: string;
+        };
+        /** ReviewRequest */
+        ReviewRequest: {
+            /** Reviewnote */
+            reviewNote?: string | null;
+        };
+        /** ReviewSubmissionResponse */
+        ReviewSubmissionResponse: {
+            /** Correctoptionid */
+            correctOptionId: string | null;
+            /**
+             * Creatorid
+             * Format: uuid
+             */
+            creatorId: string;
+            /** Creatorlabel */
+            creatorLabel: string;
+            /** Difficulty */
+            difficulty: string | null;
+            /** Explanation */
+            explanation: string | null;
+            /** Language */
+            language: string;
+            /** Options */
+            options: components["schemas"]["DraftOption"][];
+            /**
+             * Quizid
+             * Format: uuid
+             */
+            quizId: string;
+            /** Reviewnotes */
+            reviewNotes: string | null;
+            /** Reviewedat */
+            reviewedAt: string | null;
+            /** Rightsstatement */
+            rightsStatement: string | null;
+            /** Sourcetitle */
+            sourceTitle: string | null;
+            /** Sourceurl */
+            sourceUrl: string | null;
+            /** Status */
+            status: string;
+            /** Stem */
+            stem: string;
+            /** Submittedat */
+            submittedAt: string | null;
+            /**
+             * Versionid
+             * Format: uuid
+             */
+            versionId: string;
         };
         /** SavedQuiz */
         SavedQuiz: {
@@ -1102,6 +1354,113 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_creator_submissions_v1_admin_creator_submissions_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewSubmissionResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_creator_submission_v1_admin_creator_submissions__version_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatorDraftResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_creator_submission_v1_admin_creator_submissions__version_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatorDraftResponse"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -1621,6 +1980,185 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_creator_drafts_v1_me_creator_drafts_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatorDraftResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_creator_draft_v1_me_creator_drafts_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatorDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatorDraftResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_creator_draft_v1_me_creator_drafts__quiz_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                quiz_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatorDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatorDraftResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revise_rejected_draft_v1_me_creator_drafts__quiz_id__revise_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                quiz_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatorDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatorDraftResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_creator_draft_v1_me_creator_drafts__quiz_id__submit_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                quiz_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftSubmissionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatorDraftResponse"];
+                };
             };
             /** @description Validation Error */
             422: {

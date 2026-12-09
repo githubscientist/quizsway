@@ -36,6 +36,7 @@ export function SiteHeader() {
           <Link href="/saved">Saved</Link>
           <Link href="/exams">Exams</Link>
           <Link href="/#dashboard">Dashboard</Link>
+          {user ? <Link href="/create">Create quiz</Link> : null}
         </nav>
         {loading ? (
           <span className="build-label">LOADING ACCOUNT</span>

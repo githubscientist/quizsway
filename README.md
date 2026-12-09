@@ -107,7 +107,13 @@ answer keys and explanations.
 Quiz cards and discussion authors link to pseudonymous public creator profiles.
 Signed-in learners can follow or unfollow creators. Profiles expose only a
 pseudonymous label and public quiz/follower counts, not Firebase identifiers or
-email addresses. Creator quiz authoring and editorial review are not implemented.
+email addresses. Signed-in creators can write private single-choice drafts,
+provide source and rights information, and submit them for editorial review.
+Only allowlisted moderators can approve or reject a submission; approval makes
+the quiz public, while rejection preserves the review note and lets the creator
+start a separately versioned revision. Approved versions cannot be edited
+through the creator API. Scheduling, withdrawal, and published-content
+corrections are not implemented.
 
 Discussion counts are visible before answering, but comment text and replies
 are returned only after the signed-in learner records a graded first attempt.
@@ -117,9 +123,10 @@ edit or delete their own comments. Quiz, comment, and learner reports are
 available, and blocks hide learners from one another in applicable feeds and
 discussions. Set `MODERATOR_FIREBASE_UIDS` to a comma-separated allowlist of
 Firebase UIDs to enable the local moderation queue; it is empty by default.
-Comment rate limiting, creator quiz authoring, exam-goal personalization, and
-the blueprint's ranking system remain future work. The first topics contain the
-existing labelled samples and reviewed pilot questions only.
+The creator review screen is at `/moderation/creator-submissions` and is
+restricted by the same allowlist. Comment rate limiting, exam-goal
+personalization, and the blueprint's ranking system remain future work. The
+first topics contain labelled samples and reviewed pilot questions only.
 Initialize or refresh those development mappings after seeding the samples or
 publishing the pilot:
 

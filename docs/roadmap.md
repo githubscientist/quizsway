@@ -1,6 +1,6 @@
 # Product roadmap and completion checklist
 
-**Status snapshot:** 2026-12-09
+**Status snapshot:** 2026-12-10
 
 **Product source:** `Social_Quiz_Platform_AI_Agent_Blueprint_v1_1.pdf`, especially
 pages 33–48. Version 1.1 supersedes conflicting milestone order in version 1.0.
@@ -63,7 +63,7 @@ configure a production cloud deployment.
   attempt. Guidelines acceptance, plain-text comments, one reply level,
   author edit/delete, reporting, blocking, and moderator queue API exist.
 - [x] API regression coverage and web/API checks were run for these slices.
-  The local live database is at migration `0011_creator_follows`; the latest
+  The local live database is at migration `0012_creator_editorial`; the latest
   feature commit is pushed to GitHub.
 
 ### Important current limits
@@ -71,8 +71,9 @@ configure a production cloud deployment.
 - [~] The reviewed exam pilot is deliberately small: two selected tracks,
   partial syllabuses and a small set of reviewed questions. It is not complete
   syllabus coverage or the blueprint's proposed pilot bank.
-- [~] Creator profiles/follows now exist, but creator quiz authoring and
-  editorial publishing do not.
+- [~] Creator drafts and moderator approval/rejection now work for single
+  questions. Scheduling, withdrawal, published corrections, and batch imports
+  remain unimplemented.
 - [~] Reporting/blocking has API and learner UI support, but there is no
   moderator web console or staffed public moderation operation.
 - [~] The mobile app is a static preview and cannot yet sign in, fetch the
@@ -191,16 +192,21 @@ are enforced.
 
 **Already in place:** learner comment/report/block controls, guideline
 acceptance, soft deletion/edit history, report snapshots, block-aware feed and
-interaction checks, and moderator queue API.
+interaction checks, report-resolution API, and creator draft/review screens.
 
 - [ ] Build a role-protected moderator console to review reports, preserve
   evidence, view snapshots/history, assign outcomes, remove content, record
   reasons, and audit moderator actions. Non-moderators must fail closed.
 - [ ] Define and implement abuse quotas/rate limits for comment, report, and
   other write endpoints, with safe retries and user-visible errors.
-- [ ] Add an editorial studio with private drafts, question templates,
-  creator submission, approval/rejection, immutable approved versions,
-  scheduling, corrections, withdrawal, and change history.
+- [x] Add a first editorial slice: private single-choice drafts, creator
+  submission with rights attestation/source details, moderator approval or
+  reasoned rejection, immutable approved versions, and separately versioned
+  revisions after rejection.
+- [ ] Extend the editorial studio with additional question templates,
+  scheduling, published corrections, withdrawal, complete change history, and
+  staged CSV/JSON imports. Approval and rejection are currently the only
+  publication decisions; approval publishes immediately.
 - [ ] Add staged CSV/JSON imports with dry-run validation, row-level errors,
   duplicate candidates, file/profile idempotency, rights/source fields, and
   no direct publication from import.
@@ -315,7 +321,7 @@ every scenario has passed on every target platform.
 | A04 Idempotency | `[~]` | Idempotent first-attempt handling and focused regression tests exist. Reconfirm concurrent PostgreSQL duplicates, network retry, changed payload conflict, and no duplicate counters/XP. |
 | A05 Likes/saves/follows/blocks | `[~]` | Likes, bookmarks, topic, exam, and creator follows, plus blocks exist. Verify repeat/undo counts and every prohibited blocked interaction. |
 | A06 Comments | `[~]` | Attempt gate, replies, reports, edits/deletes, and blocking exist. Verify stable pagination, hidden/deleted body privacy, reports, and cross-exam behavior. |
-| A07 Creator review | `[ ]` | Build private drafts, invalid-template rejection, moderator approval, immutable versions, and history. |
+| A07 Creator review | `[~]` | Private single-choice drafts, input validation, source/rights attestation, moderator approval/rejection, review notes, and immutable approved versions exist. Add scheduling, published corrections/withdrawal, broader templates/imports, and full editorial history. |
 | A08 Dashboard | `[~]` | Basic first-attempt counts/accuracy exist. Add fixture-verified streak/XP/timezone/zero-attempt semantics; revision behavior remains deferred. |
 | A09 Sharing | `[ ]` | Implement public web fallback/app links, safe Open Graph preview, and redirect allowlist; prove no answer/private-result leakage. |
 | A10 Safety/deletion | `[~]` | Report/block and moderator API exist. Add moderator UI/authorization audit, export/deletion, revocation, retention, and completion evidence. |
