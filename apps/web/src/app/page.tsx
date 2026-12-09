@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { QuizComments } from "./components/quiz-comments";
+import { ShareQuizButton } from "./components/share-quiz-button";
 import { SiteHeader } from "./components/site-header";
 import { useFirebaseAuth } from "./providers/firebase-auth";
 
@@ -36,7 +37,12 @@ type FeedResponse = { items: FeedItem[]; nextCursor: string | null };
 type Filter = "all" | "unattempted" | "completed" | "incorrect";
 type FeedScope = "all" | "following";
 type FeedState = FeedResponse & {
-  owner: string | null; filter: Filter; scope: FeedScope; cycleId: string; nodeId: string;
+  owner: string | null;
+  filter: Filter;
+  scope: FeedScope;
+  cycleId: string;
+  nodeId: string;
+  quizId: string;
 };
 type Progress = {
   firstAttempts: number;
@@ -64,12 +70,16 @@ function topicOptions(nodes: SyllabusNode[], depth = 0): Array<{ id: string; lab
   ]);
 }
 
-function updatePracticeUrl(cycleId: string, nodeId: string) {
+function updatePracticeUrl(cycleId: string, nodeId: string, quizId?: string) {
   const url = new URL(window.location.href);
   if (cycleId) url.searchParams.set("examCycleId", cycleId);
   else url.searchParams.delete("examCycleId");
   if (nodeId) url.searchParams.set("nodeId", nodeId);
   else url.searchParams.delete("nodeId");
+  if (quizId !== undefined) {
+    if (quizId) url.searchParams.set("quizId", quizId);
+    else url.searchParams.delete("quizId");
+  }
   window.history.replaceState(null, "", url);
 }
 
@@ -96,6 +106,7 @@ export default function Home() {
   const [examRetry, setExamRetry] = useState(0);
   const [cycleId, setCycleId] = useState("");
   const [nodeId, setNodeId] = useState("");
+  const [quizId, setQuizId] = useState("");
   const [topicNotice, setTopicNotice] = useState("");
   const [syllabus, setSyllabus] = useState<{ cycleId: string; data: Syllabus | null } | null>(null);
   const [syllabusError, setSyllabusError] = useState("");
@@ -135,7 +146,8 @@ export default function Home() {
   const currentSyllabus = syllabus?.cycleId === cycleId ? syllabus.data : null;
   const syllabusReady = !cycleId || syllabus?.cycleId === cycleId;
   const visibleFeed = feed?.owner === owner && feed.filter === effectiveFilter
-    && feed.scope === effectiveScope && feed.cycleId === cycleId && feed.nodeId === nodeId ? feed : null;
+    && feed.scope === effectiveScope && feed.cycleId === cycleId && feed.nodeId === nodeId
+    && feed.quizId === quizId ? feed : null;
   const visibleProgress = progress?.uid === owner ? progress.data : null;
   const visibleExamProgress = examProgress?.uid === owner && examProgress.cycleId === cycleId
     && examProgress.data.syllabusVersionId === currentSyllabus?.id ? examProgress.data : null;
@@ -145,6 +157,7 @@ export default function Home() {
     const cycle = params.get("examCycleId") ?? "";
     setCycleId(cycle);
     setNodeId(cycle ? params.get("nodeId") ?? "" : "");
+    setQuizId(params.get("quizId") ?? "");
   }, []);
 
   useEffect(() => {
@@ -271,13 +284,22 @@ export default function Home() {
         if (effectiveScope === "following") query.set("scope", "following");
         if (cycleId) query.set("examCycleId", cycleId);
         if (nodeId) query.set("nodeId", nodeId);
+        if (quizId) query.set("quizId", quizId);
         const response = await fetch(`${base}/feed?${query}`, {
           headers, signal: controller.signal, cache: "no-store",
         });
         if (!response.ok) throw new Error("Could not load practice questions. Please retry.");
         const data = (await response.json()) as FeedResponse;
         if (!controller.signal.aborted && feedGeneration.current === generation) {
-          setFeed({ ...data, owner, filter: effectiveFilter, scope: effectiveScope, cycleId, nodeId });
+          setFeed({
+            ...data,
+            owner,
+            filter: effectiveFilter,
+            scope: effectiveScope,
+            cycleId,
+            nodeId,
+            quizId,
+          });
         }
       } catch (error) {
         if (!controller.signal.aborted) {
@@ -293,7 +315,7 @@ export default function Home() {
       feedGeneration.current++;
     };
   }, [loading, user, owner, accountReady, effectiveFilter, effectiveScope, feedRetry,
-    cycleId, nodeId, syllabusReady, currentSyllabus]);
+    cycleId, nodeId, quizId, syllabusReady, currentSyllabus]);
 
   useEffect(() => {
     if (!user || !accountReady) return;
@@ -365,6 +387,7 @@ export default function Home() {
       if (effectiveScope === "following") query.set("scope", "following");
       if (cycleId) query.set("examCycleId", cycleId);
       if (nodeId) query.set("nodeId", nodeId);
+      if (quizId) query.set("quizId", quizId);
       const response = await fetch(`${API_BASE_URL}/feed?${query}`, {
         headers, cache: "no-store",
       });
@@ -541,6 +564,21 @@ export default function Home() {
               <Link href="/topics">Explore topics</Link>.
             </p>
           </div>
+          {quizId ? (
+            <p className="feed-hint" role="status">
+              Showing the shared quiz only.{" "}
+              <button
+                className="feed-inline-button"
+                type="button"
+                onClick={() => {
+                  setQuizId("");
+                  updatePracticeUrl(cycleId, nodeId, "");
+                }}
+              >
+                Show all quizzes
+              </button>
+            </p>
+          ) : null}
           <div className="practice-selectors">
             <label>
               Exam cycle
@@ -634,7 +672,9 @@ export default function Home() {
             </div>
           ) : null}
           {!feedLoading && visibleFeed?.items.length === 0 && !feedError ? (
-            <p className="feed-message">{effectiveScope === "following"
+            <p className="feed-message">{quizId
+              ? "This quiz is unavailable or is no longer public."
+              : effectiveScope === "following"
               ? "No quizzes match your followed creators, topics, and filters yet. Explore topics or change filters."
               : effectiveFilter === "incorrect"
               ? "No incorrect first answers in this selection."
@@ -701,6 +741,7 @@ export default function Home() {
                     {bookmarkBusyId === quiz.id
                       ? "Saving..." : item.bookmarkedByMe ? "Unsave" : "Save"}
                   </button>
+                  <ShareQuizButton quizId={quiz.id} stem={quiz.stem} />
                 </div>
                 {likeErrors[quiz.id] ? (
                   <p className="preview-note auth-error" role="alert">{likeErrors[quiz.id]}</p>

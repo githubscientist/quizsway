@@ -172,8 +172,9 @@ Following feed, likes, and bookmarks.
   quiz posts now join topic-mapped questions in the Following feed. API tests
   cover follow/unfollow, profile privacy, block denial, and topic/creator feed
   union without duplicate quiz entries.
-- [ ] Add stable quiz-post sharing links and safe previews; do not expose answer
-  keys, explanations, private results, or unsafe redirect targets in previews.
+- [x] Add stable public quiz URLs, answer-safe previews/Open Graph metadata,
+  share/copy actions, and a practice link to the exact quiz. Private drafts are
+  unavailable; the route uses no external redirects.
 - [ ] Improve discovery filters for authority, subject, region, cycle status,
   followed exams/topics, and attempt state; preserve accessible loading,
   error, and empty states.
@@ -323,7 +324,7 @@ every scenario has passed on every target platform.
 | A06 Comments | `[~]` | Attempt gate, replies, reports, edits/deletes, and blocking exist. Verify stable pagination, hidden/deleted body privacy, reports, and cross-exam behavior. |
 | A07 Creator review | `[~]` | Private single-choice drafts, input validation, source/rights attestation, moderator approval/rejection, review notes, and immutable approved versions exist. Add scheduling, published corrections/withdrawal, broader templates/imports, and full editorial history. |
 | A08 Dashboard | `[~]` | Basic first-attempt counts/accuracy exist. Add fixture-verified streak/XP/timezone/zero-attempt semantics; revision behavior remains deferred. |
-| A09 Sharing | `[ ]` | Implement public web fallback/app links, safe Open Graph preview, and redirect allowlist; prove no answer/private-result leakage. |
+| A09 Sharing | `[~]` | Stable web share URLs, answer-safe Open Graph metadata, exact-quiz practice links, and private-draft hiding exist. Add native app/deep links and crawler-level preview verification. |
 | A10 Safety/deletion | `[~]` | Report/block and moderator API exist. Add moderator UI/authorization audit, export/deletion, revocation, retention, and completion evidence. |
 | A11 Accessibility | `[ ]` | Test keyboard, screen reader, labels, 48 dp Android targets, scaling, dark mode, non-colour states, and offline recovery on web and mobile. |
 | A12 Release operations | `[ ]` | Staging load/security tests, restore rehearsal, secret/dependency scans, and signed Android AAB/device tests remain. |

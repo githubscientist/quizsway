@@ -98,6 +98,34 @@ def test_public_quiz_is_linked_and_does_not_expose_answers(quiz_client):
     assert client.get(f"/v1/quizzes/{uuid.uuid4()}").status_code == 404
 
 
+def test_feed_can_target_one_public_quiz_for_sharing(quiz_client):
+    client, public_quiz_id, version_id = quiz_client
+    private_quiz_id = uuid.uuid4()
+    with Session(get_engine(settings.database_url)) as session:
+        author = session.scalar(select(User).where(User.firebase_uid == "test-user"))
+        session.add(Quiz(
+            id=private_quiz_id,
+            author_id=author.id,
+            lifecycle="DRAFT",
+            visibility="PRIVATE",
+            question_version_id=version_id,
+        ))
+        session.commit()
+
+    response = client.get("/v1/feed", params={"quizId": str(public_quiz_id)})
+    assert response.status_code == 200
+    assert [item["quiz"]["id"] for item in response.json()["items"]] == [
+        str(public_quiz_id)
+    ]
+    assert response.json()["nextCursor"] is None
+    assert client.get(
+        "/v1/feed", params={"quizId": str(private_quiz_id)}
+    ).json()["items"] == []
+    assert client.get(
+        "/v1/feed", params={"quizId": str(uuid.uuid4())}
+    ).json()["items"] == []
+
+
 def test_quiz_likes_are_private_idempotent_and_counted(quiz_client):
     client, quiz_id, _ = quiz_client
     anonymous = client.get("/v1/feed").json()["items"][0]

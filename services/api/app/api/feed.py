@@ -67,6 +67,7 @@ def get_feed(
     scope: Literal["all", "following"] = "all",
     examCycleId: Optional[UUID] = None,
     nodeId: Optional[UUID] = None,
+    quizId: Optional[UUID] = None,
     limit: int = Query(default=20, ge=1, le=50),
     cursor: Optional[str] = None,
     firebase_user: Optional[dict] = Depends(optional_firebase_user),
@@ -183,6 +184,8 @@ def get_feed(
             .outerjoin(QuizAttempt, join_condition)
             .where(public_question_condition())
         )
+        if quizId is not None:
+            query = query.where(Quiz.id == quizId)
         if user is not None:
             query = query.where(~block_relationship(user.id, Quiz.author_id))
         if rank_conditions:

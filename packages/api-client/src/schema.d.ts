@@ -1759,6 +1759,7 @@ export interface operations {
                 scope?: "all" | "following";
                 examCycleId?: string | null;
                 nodeId?: string | null;
+                quizId?: string | null;
                 limit?: number;
                 cursor?: string | null;
             };

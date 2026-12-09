@@ -115,6 +115,11 @@ start a separately versioned revision. Approved versions cannot be edited
 through the creator API. Scheduling, withdrawal, and published-content
 corrections are not implemented.
 
+Public quizzes have stable `/quizzes/<id>` share pages. Previews and Open Graph
+metadata use the answer-safe public quiz response, and the practice link opens
+that exact quiz; private drafts are not shareable. The share action uses the
+Web Share API where available and otherwise copies the link.
+
 Discussion counts are visible before answering, but comment text and replies
 are returned only after the signed-in learner records a graded first attempt.
 Posting also requires acceptance of the current community guidelines. Comments
