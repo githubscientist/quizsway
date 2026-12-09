@@ -25,10 +25,12 @@ from app.models import (
     Quiz,
     QuizAttempt,
     QuizBookmark,
+    QuizComment,
     QuizLike,
     Topic,
     UserTopic,
 )
+from app.safety import block_relationship
 
 router = APIRouter(tags=["feed"])
 
@@ -39,6 +41,7 @@ class FeedItem(BaseModel):
     likeCount: int
     likedByMe: bool
     bookmarkedByMe: bool
+    commentCount: int
 
 
 class FeedResponse(BaseModel):
@@ -156,15 +159,21 @@ def get_feed(
             ))
             if user is not None else literal(False)
         )
+        comment_count = select(func.count()).select_from(QuizComment).where(
+            QuizComment.quiz_id == Quiz.id,
+            QuizComment.status == "VISIBLE",
+        ).correlate(Quiz).scalar_subquery()
         query = (
             select(
                 Quiz, QuestionVersion, QuizAttempt, phase, like_count, liked_by_user,
-                bookmarked_by_user,
+                bookmarked_by_user, comment_count,
             )
             .join(QuestionVersion, Quiz.question_version_id == QuestionVersion.id)
             .outerjoin(QuizAttempt, join_condition)
             .where(public_question_condition())
         )
+        if user is not None:
+            query = query.where(~block_relationship(user.id, Quiz.author_id))
         if rank_conditions:
             query = query.where(Quiz.id.in_(
                 select(ranked.c.quiz_id).where(ranked.c.rank == 1)
@@ -189,8 +198,12 @@ def get_feed(
                 likeCount=like_count,
                 likedByMe=liked_by_user,
                 bookmarkedByMe=bookmarked_by_user,
+                commentCount=comment_count,
             )
-            for quiz, question, attempt, _, like_count, liked_by_user, bookmarked_by_user in page
+            for (
+                quiz, question, attempt, _, like_count, liked_by_user,
+                bookmarked_by_user, comment_count,
+            ) in page
         ]
         next_cursor = f"{page[-1][3]}:{page[-1][0].id}" if len(rows) > limit else None
         if next_cursor and version is not None:

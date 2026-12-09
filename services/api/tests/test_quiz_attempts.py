@@ -17,6 +17,7 @@ from app.firebase_auth import get_firebase_app, require_firebase_user
 from app.main import app
 from app.models import (
     Base,
+    ContentReport,
     ExamAuthority,
     ExamCycle,
     ExamTrack,
@@ -27,11 +28,14 @@ from app.models import (
     QuestionVersion,
     Quiz,
     QuizBookmark,
+    QuizComment,
+    QuizCommentEdit,
     QuizLike,
     SyllabusNode,
     SyllabusVersion,
     Topic,
     User,
+    UserBlock,
     UserExamGoal,
 )
 from scripts import publish_practice_pilot
@@ -225,6 +229,163 @@ def test_bookmarks_are_private_idempotent_paginated_and_answer_safe(quiz_client)
 
     with Session(get_engine(settings.database_url)) as session:
         assert session.query(QuizBookmark).count() == 1
+
+
+def test_comments_require_attempt_and_guidelines_and_keep_one_reply_level(quiz_client):
+    client, quiz_id, version_id = quiz_client
+    assert client.get(f"/v1/quizzes/{quiz_id}/comments/count").json() == {"count": 0}
+    assert client.get(f"/v1/quizzes/{quiz_id}/comments").status_code == 403
+    assert client.post(f"/v1/quizzes/{quiz_id}/comments", json={
+        "body": "Attempt first.",
+    }).status_code == 403
+    quiz_report = client.post("/v1/reports", json={
+        "targetType": "QUIZ", "targetId": str(quiz_id), "reason": "OTHER",
+    })
+    assert quiz_report.status_code == 201
+    assert client.post("/v1/reports", json={
+        "targetType": "QUIZ", "targetId": str(quiz_id), "reason": "SPAM",
+    }).json()["id"] == quiz_report.json()["id"]
+
+    attempt = client.post(f"/v1/quizzes/{quiz_id}/attempt", json={
+        "questionVersionId": str(version_id),
+        "optionId": "a",
+        "idempotencyKey": "comment-gate-attempt",
+    })
+    assert attempt.status_code == 200
+    assert client.post(f"/v1/quizzes/{quiz_id}/comments", json={
+        "body": "Accept the guidelines first.",
+    }).status_code == 403
+    guidelines = client.get("/v1/community-guidelines")
+    assert guidelines.status_code == 200
+    assert guidelines.json()["guidelines"]
+    assert client.get("/v1/me/community-guidelines").json()["accepted"] is False
+    assert client.post("/v1/me/community-guidelines/accept").status_code == 204
+    assert client.get("/v1/me/community-guidelines").json()["accepted"] is True
+
+    root = client.post(f"/v1/quizzes/{quiz_id}/comments", json={
+        "body": "<script>alert(1)</script>",
+    })
+    assert root.status_code == 201
+    assert root.json()["authorLabel"].startswith("Learner-")
+    reply = client.post(f"/v1/quizzes/{quiz_id}/comments", json={
+        "body": "Helpful reply.", "parentId": root.json()["id"],
+    })
+    assert reply.status_code == 201
+    feed_item = client.get("/v1/feed").json()["items"][0]
+    assert feed_item["commentCount"] == 2
+    assert client.post(f"/v1/quizzes/{quiz_id}/comments", json={
+        "body": "No third level.", "parentId": reply.json()["id"],
+    }).status_code == 422
+
+    first_page = client.get(f"/v1/quizzes/{quiz_id}/comments?limit=1")
+    assert first_page.status_code == 200
+    assert first_page.headers["cache-control"] == "private, no-store"
+    assert first_page.json()["items"][0]["body"] == "<script>alert(1)</script>"
+    assert first_page.json()["nextCursor"]
+    next_page = client.get(
+        f"/v1/quizzes/{quiz_id}/comments?limit=1&cursor={first_page.json()['nextCursor']}"
+    )
+    assert next_page.json()["items"][0]["body"] == "Helpful reply."
+    assert "answer_data" not in first_page.text
+    assert "Example explanation." not in first_page.text
+
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "other-user"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    assert client.patch(f"/v1/comments/{root.json()['id']}", json={
+        "body": "Not the author.",
+    }).status_code == 403
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "test-user"}
+
+    edited = client.patch(f"/v1/comments/{root.json()['id']}", json={
+        "body": "Updated comment.",
+    })
+    assert edited.status_code == 200
+    assert edited.json()["body"] == "Updated comment."
+    assert client.delete(f"/v1/comments/{reply.json()['id']}").status_code == 204
+    comments = client.get(f"/v1/quizzes/{quiz_id}/comments").json()["items"]
+    deleted_reply = next(item for item in comments if item["id"] == reply.json()["id"])
+    assert deleted_reply["status"] == "DELETED"
+    assert deleted_reply["body"] is None
+    assert client.get("/v1/feed").json()["items"][0]["commentCount"] == 1
+    with Session(get_engine(settings.database_url)) as session:
+        assert session.query(QuizCommentEdit).count() == 1
+
+
+def test_comment_reports_blocks_and_moderation(quiz_client, monkeypatch):
+    client, quiz_id, version_id = quiz_client
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "test-user"}
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json={
+        "questionVersionId": str(version_id),
+        "optionId": "a",
+        "idempotencyKey": "comment-safety-test",
+    }).status_code == 200
+    assert client.post("/v1/me/community-guidelines/accept").status_code == 204
+    assert client.get("/v1/admin/reports").status_code == 403
+    first = client.post(f"/v1/quizzes/{quiz_id}/comments", json={
+        "body": "First learner comment.",
+    }).json()
+
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "other-user"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    report = client.post("/v1/reports", json={
+        "targetType": "COMMENT", "targetId": str(first["id"]), "reason": "ABUSE",
+    })
+    assert report.status_code == 201
+    assert client.post("/v1/reports", json={
+        "targetType": "COMMENT", "targetId": str(first["id"]), "reason": "SPAM",
+    }).json()["id"] == report.json()["id"]
+    assert client.get(f"/v1/quizzes/{quiz_id}/comments").status_code == 403
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json={
+        "questionVersionId": str(version_id),
+        "optionId": "a",
+        "idempotencyKey": "other-comment-safety-test",
+    }).status_code == 200
+    assert client.post("/v1/me/community-guidelines/accept").status_code == 204
+    second = client.post(f"/v1/quizzes/{quiz_id}/comments", json={
+        "body": "Second learner comment.",
+    }).json()
+
+    first_author = uuid.UUID(first["authorId"])
+    assert client.put(f"/v1/users/{first_author}/block").status_code == 204
+    assert client.put(f"/v1/users/{first_author}/block").status_code == 204
+    assert client.get("/v1/me/blocks").json() == [str(first_author)]
+    with Session(get_engine(settings.database_url)) as session:
+        assert session.query(UserBlock).count() == 1
+    visible = client.get(f"/v1/quizzes/{quiz_id}/comments").json()["items"]
+    assert [item["id"] for item in visible] == [second["id"]]
+    assert client.post(f"/v1/quizzes/{quiz_id}/comments", json={
+        "body": "Reply to blocked author.", "parentId": first["id"],
+    }).status_code == 403
+    assert client.delete(f"/v1/users/{first_author}/block").status_code == 204
+    assert len(client.get(f"/v1/quizzes/{quiz_id}/comments").json()["items"]) == 2
+    assert client.put(f"/v1/users/{uuid.UUID(second['authorId'])}/block").status_code == 400
+
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "test-user"}
+    assert client.patch(f"/v1/comments/{first['id']}", json={
+        "body": "Edited after the report was submitted.",
+    }).status_code == 200
+    monkeypatch.setattr(settings, "moderator_firebase_uids", "moderator-user")
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "moderator-user"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    reports = client.get("/v1/admin/reports")
+    assert reports.status_code == 200
+    comment_report = next(
+        item for item in reports.json() if item["targetId"] == str(first["id"])
+    )
+    assert comment_report["targetBody"] == "First learner comment."
+    assert client.post(f"/v1/admin/comments/{first['id']}/remove", json={
+        "reason": "   ",
+    }).status_code == 422
+    assert client.post(f"/v1/admin/comments/{first['id']}/remove", json={
+        "reason": "Confirmed policy violation.",
+    }).status_code == 204
+    assert client.post(f"/v1/admin/reports/{comment_report['id']}/resolve").status_code == 204
+    assert client.get("/v1/admin/reports").json() == []
+    with Session(get_engine(settings.database_url)) as session:
+        assert session.query(ContentReport).count() == 1
+        report_record = session.query(ContentReport).one()
+        assert report_record.target_snapshot == "First learner comment."
+        assert session.get(QuizComment, first["id"]).status == "REMOVED"
 
 
 def test_attempt_persists_and_retries_are_safe(quiz_client):

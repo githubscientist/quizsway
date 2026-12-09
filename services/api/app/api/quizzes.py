@@ -11,6 +11,7 @@ from app.config import settings
 from app.database import get_engine
 from app.firebase_auth import require_firebase_user
 from app.models import QuestionAnswerKey, QuestionVersion, Quiz, QuizAttempt, User
+from app.safety import ensure_users_not_blocked
 
 router = APIRouter(prefix="/quizzes", tags=["quizzes"])
 
@@ -151,13 +152,14 @@ def submit_attempt(
     firebase_user: dict = Depends(require_firebase_user),
 ) -> AttemptResponse:
     with Session(get_engine(settings.database_url)) as session:
-        _, question = published_question(session, quiz_id)
+        quiz, question = published_question(session, quiz_id)
         user = active_user(session, firebase_user)
         if request.questionVersionId != question.id:
             raise HTTPException(status_code=409, detail="question version does not match quiz")
         replay = existing_result(session, user.id, quiz_id, request)
         if replay is not None:
             return replay
+        ensure_users_not_blocked(session, user.id, quiz.author_id)
         if request.optionId not in {option["id"] for option in question.options}:
             raise HTTPException(status_code=400, detail="invalid option")
         key = session.get(QuestionAnswerKey, question.id)

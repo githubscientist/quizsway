@@ -39,6 +39,7 @@ class User(Base):
     handle_normalized: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     state: Mapped[str] = mapped_column(String(24), nullable=False, default="ACTIVE")
     terms_version: Mapped[Optional[str]] = mapped_column(String(32))
+    community_guidelines_version: Mapped[Optional[str]] = mapped_column(String(32))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -120,6 +121,109 @@ class QuizBookmark(Base):
     )
     quiz_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("quizzes.id", ondelete="CASCADE"), nullable=False
+    )
+
+
+class QuizComment(Base):
+    __tablename__ = "quiz_comments"
+    __table_args__ = (
+        CheckConstraint("length(body) <= 1000", name="ck_quiz_comment_body_length"),
+        CheckConstraint(
+            "status IN ('VISIBLE', 'DELETED', 'REMOVED')", name="ck_quiz_comment_status"
+        ),
+        Index("ix_quiz_comments_quiz_id_id", "quiz_id", "id"),
+        Index("ix_quiz_comments_author_id_id", "author_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    quiz_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("quizzes.id", ondelete="CASCADE"), nullable=False
+    )
+    author_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    parent_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("quiz_comments.id", ondelete="SET NULL")
+    )
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="VISIBLE")
+    removal_reason: Mapped[Optional[str]] = mapped_column(String(240))
+    removed_by_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class QuizCommentEdit(Base):
+    __tablename__ = "quiz_comment_edits"
+    __table_args__ = (Index("ix_quiz_comment_edits_comment_id_id", "comment_id", "id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    comment_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("quiz_comments.id", ondelete="CASCADE"), nullable=False
+    )
+    editor_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    previous_body: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class ContentReport(Base):
+    __tablename__ = "content_reports"
+    __table_args__ = (
+        UniqueConstraint(
+            "reporter_id", "target_type", "target_id", name="uq_reporter_target"
+        ),
+        CheckConstraint(
+            "target_type IN ('QUIZ', 'COMMENT', 'USER')", name="ck_report_target_type"
+        ),
+        CheckConstraint(
+            "status IN ('OPEN', 'RESOLVED')", name="ck_report_status"
+        ),
+        Index("ix_content_reports_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    reporter_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    target_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    target_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    target_snapshot: Mapped[Optional[str]] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(String(32), nullable=False)
+    details: Mapped[Optional[str]] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="OPEN")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    resolved_by_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+
+class UserBlock(Base):
+    __tablename__ = "user_blocks"
+    __table_args__ = (
+        CheckConstraint("blocker_id != blocked_user_id", name="ck_user_block_not_self"),
+        Index("ix_user_blocks_blocked_blocker", "blocked_user_id", "blocker_id"),
+    )
+
+    blocker_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    blocked_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
 
 

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { QuizComments } from "./components/quiz-comments";
 import { SiteHeader } from "./components/site-header";
 import { useFirebaseAuth } from "./providers/firebase-auth";
 
@@ -27,6 +28,7 @@ type FeedItem = {
   likeCount: number;
   likedByMe: boolean;
   bookmarkedByMe: boolean;
+  commentCount: number;
 };
 type FeedResponse = { items: FeedItem[]; nextCursor: string | null };
 type Filter = "all" | "unattempted" | "completed" | "incorrect";
@@ -79,8 +81,10 @@ const filters: Array<{ value: Filter; label: string }> = [
 
 export default function Home() {
   const { user, loading } = useFirebaseAuth();
-  const [account, setAccount] = useState<{ uid: string; ready: boolean; error: string }>({
-    uid: "", ready: false, error: "",
+  const [account, setAccount] = useState<{
+    uid: string; userId: string; ready: boolean; error: string;
+  }>({
+    uid: "", userId: "", ready: false, error: "",
   });
   const [accountRetry, setAccountRetry] = useState(0);
   const [filter, setFilter] = useState<Filter>("all");
@@ -226,11 +230,16 @@ export default function Home() {
           signal: controller.signal,
         });
         if (!response.ok) throw new Error("Could not load your account. Please retry.");
-        if (!controller.signal.aborted) setAccount({ uid: user!.uid, ready: true, error: "" });
+        const data = (await response.json()) as { id?: unknown };
+        if (typeof data.id !== "string") throw new Error("Your learner profile is incomplete. Please retry.");
+        if (!controller.signal.aborted) {
+          setAccount({ uid: user!.uid, userId: data.id, ready: true, error: "" });
+        }
       } catch (error) {
         if (!controller.signal.aborted) {
           setAccount({
             uid: user!.uid,
+            userId: "",
             ready: false,
             error: error instanceof Error ? error.message : "Could not load your account.",
           });
@@ -698,6 +707,13 @@ export default function Home() {
                     {bookmarkErrors[quiz.id]}
                   </p>
                 ) : null}
+                <QuizComments
+                  key={`${quiz.id}:${user?.uid ?? "anonymous"}`}
+                  quizId={quiz.id}
+                  attempted={Boolean(attempt)}
+                  currentUserId={account.uid === user?.uid ? account.userId : ""}
+                  commentCount={item.commentCount}
+                />
               </article>
               );
             })}

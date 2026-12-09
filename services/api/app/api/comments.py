@@ -1,0 +1,453 @@
+from datetime import datetime, timezone
+from typing import Literal, Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, exists, func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.api.quizzes import active_user, published_question
+from app.community_guidelines import GUIDELINES_VERSION
+from app.config import settings
+from app.database import get_engine
+from app.firebase_auth import require_firebase_user
+from app.models import (
+    ContentReport,
+    QuizAttempt,
+    QuizComment,
+    QuizCommentEdit,
+    User,
+    UserBlock,
+)
+from app.safety import block_relationship, ensure_users_not_blocked
+
+router = APIRouter(tags=["comments and safety"])
+
+
+class CommentCreate(BaseModel):
+    body: str = Field(min_length=1, max_length=1000)
+    parentId: Optional[int] = None
+
+
+class CommentEditRequest(BaseModel):
+    body: str = Field(min_length=1, max_length=1000)
+
+
+class CommentResponse(BaseModel):
+    id: int
+    quizId: UUID
+    authorId: UUID
+    authorLabel: str
+    parentId: Optional[int]
+    body: Optional[str]
+    status: str
+
+
+class CommentListResponse(BaseModel):
+    items: list[CommentResponse]
+    nextCursor: Optional[str]
+
+
+class CommentCountResponse(BaseModel):
+    count: int
+
+
+class ReportCreate(BaseModel):
+    targetType: Literal["QUIZ", "COMMENT", "USER"]
+    targetId: str = Field(min_length=1, max_length=64)
+    reason: Literal["ABUSE", "SPAM", "PRIVACY", "MISLEADING", "OTHER"]
+    details: Optional[str] = Field(default=None, max_length=1000)
+
+
+class ReportResponse(BaseModel):
+    id: UUID
+    targetType: str
+    targetId: str
+    reason: str
+    details: Optional[str]
+    status: str
+    targetBody: Optional[str]
+
+
+class CommentRemovalRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=240)
+
+
+class ReportReceipt(BaseModel):
+    id: UUID
+    status: str
+
+
+def require_comment_access(session: Session, user_id: UUID, quiz_id: UUID) -> None:
+    quiz, question = published_question(session, quiz_id)
+    ensure_users_not_blocked(session, user_id, quiz.author_id)
+    has_attempt = session.scalar(select(exists().where(
+        QuizAttempt.user_id == user_id,
+        QuizAttempt.question_version_id == question.id,
+        QuizAttempt.status == "GRADED",
+    )))
+    if not has_attempt:
+        raise HTTPException(status_code=403, detail="attempt the quiz to unlock comments")
+
+
+def require_guidelines_accepted(user: User) -> None:
+    if user.community_guidelines_version != GUIDELINES_VERSION:
+        raise HTTPException(
+            status_code=403, detail="accept the current community guidelines to comment"
+        )
+
+
+def comment_response(comment: QuizComment) -> CommentResponse:
+    return CommentResponse(
+        id=comment.id,
+        quizId=comment.quiz_id,
+        authorId=comment.author_id,
+        authorLabel=f"Learner-{comment.author_id.hex[:6]}",
+        parentId=comment.parent_id,
+        body=comment.body if comment.status == "VISIBLE" else None,
+        status=comment.status,
+    )
+
+
+def moderator_user(session: Session, firebase_user: dict) -> User:
+    user = active_user(session, firebase_user)
+    allowed_uids = {
+        uid.strip() for uid in settings.moderator_firebase_uids.split(",") if uid.strip()
+    }
+    if firebase_user["uid"] not in allowed_uids:
+        raise HTTPException(status_code=403, detail="moderator access required")
+    return user
+
+
+def parse_positive_cursor(cursor: Optional[str]) -> Optional[int]:
+    if cursor is None:
+        return None
+    try:
+        parsed = int(cursor)
+        if parsed < 1:
+            raise ValueError("cursor must be positive")
+        return parsed
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail="invalid cursor") from error
+
+
+@router.get("/quizzes/{quiz_id}/comments/count", response_model=CommentCountResponse)
+def comment_count(quiz_id: UUID) -> CommentCountResponse:
+    with Session(get_engine(settings.database_url)) as session:
+        published_question(session, quiz_id)
+        count = session.scalar(select(func.count()).select_from(QuizComment).where(
+            QuizComment.quiz_id == quiz_id,
+            QuizComment.status == "VISIBLE",
+        ))
+        return CommentCountResponse(count=count or 0)
+
+
+@router.get("/quizzes/{quiz_id}/comments", response_model=CommentListResponse)
+def list_comments(
+    quiz_id: UUID,
+    response: Response,
+    limit: int = Query(default=20, ge=1, le=50),
+    cursor: Optional[str] = None,
+    firebase_user: dict = Depends(require_firebase_user),
+) -> CommentListResponse:
+    response.headers["Cache-Control"] = "private, no-store"
+    cursor_id = parse_positive_cursor(cursor)
+    with Session(get_engine(settings.database_url)) as session:
+        user = active_user(session, firebase_user)
+        require_comment_access(session, user.id, quiz_id)
+        query = select(QuizComment).where(
+            QuizComment.quiz_id == quiz_id,
+            QuizComment.status.in_(("VISIBLE", "DELETED", "REMOVED")),
+            ~block_relationship(user.id, QuizComment.author_id),
+        )
+        if cursor_id is not None:
+            query = query.where(QuizComment.id > cursor_id)
+        rows = session.scalars(
+            query.order_by(QuizComment.id).limit(limit + 1)
+        ).all()
+        page = rows[:limit]
+        next_cursor = str(page[-1].id) if len(rows) > limit else None
+        return CommentListResponse(
+            items=[comment_response(comment) for comment in page],
+            nextCursor=next_cursor,
+        )
+
+
+@router.post(
+    "/quizzes/{quiz_id}/comments", response_model=CommentResponse, status_code=201
+)
+def create_comment(
+    quiz_id: UUID,
+    request: CommentCreate,
+    response: Response,
+    firebase_user: dict = Depends(require_firebase_user),
+) -> CommentResponse:
+    response.headers["Cache-Control"] = "private, no-store"
+    body = request.body.strip()
+    if not body:
+        raise HTTPException(status_code=422, detail="comment cannot be blank")
+    with Session(get_engine(settings.database_url)) as session:
+        user = active_user(session, firebase_user)
+        require_comment_access(session, user.id, quiz_id)
+        require_guidelines_accepted(user)
+        if request.parentId is not None:
+            parent = session.get(QuizComment, request.parentId)
+            if (
+                parent is None or parent.quiz_id != quiz_id or parent.status != "VISIBLE"
+            ):
+                raise HTTPException(status_code=404, detail="comment not found")
+            if parent.parent_id is not None:
+                raise HTTPException(status_code=422, detail="replies cannot have replies")
+            ensure_users_not_blocked(session, user.id, parent.author_id)
+        comment = QuizComment(
+            quiz_id=quiz_id,
+            author_id=user.id,
+            parent_id=request.parentId,
+            body=body,
+            status="VISIBLE",
+        )
+        session.add(comment)
+        session.commit()
+        session.refresh(comment)
+        return comment_response(comment)
+
+
+@router.patch("/comments/{comment_id}", response_model=CommentResponse)
+def edit_comment(
+    comment_id: int,
+    request: CommentEditRequest,
+    response: Response,
+    firebase_user: dict = Depends(require_firebase_user),
+) -> CommentResponse:
+    response.headers["Cache-Control"] = "private, no-store"
+    body = request.body.strip()
+    if not body:
+        raise HTTPException(status_code=422, detail="comment cannot be blank")
+    with Session(get_engine(settings.database_url)) as session:
+        user = active_user(session, firebase_user)
+        comment = session.get(QuizComment, comment_id)
+        if comment is None or comment.status != "VISIBLE":
+            raise HTTPException(status_code=404, detail="comment not found")
+        if comment.author_id != user.id:
+            raise HTTPException(status_code=403, detail="only the author can edit this comment")
+        require_comment_access(session, user.id, comment.quiz_id)
+        require_guidelines_accepted(user)
+        session.add(QuizCommentEdit(
+            comment_id=comment.id, editor_id=user.id, previous_body=comment.body,
+        ))
+        comment.body = body
+        comment.updated_at = datetime.now(timezone.utc)
+        session.commit()
+        session.refresh(comment)
+        return comment_response(comment)
+
+
+@router.delete("/comments/{comment_id}", status_code=204)
+def delete_comment(
+    comment_id: int,
+    response: Response,
+    firebase_user: dict = Depends(require_firebase_user),
+) -> Response:
+    response.headers["Cache-Control"] = "private, no-store"
+    with Session(get_engine(settings.database_url)) as session:
+        user = active_user(session, firebase_user)
+        comment = session.get(QuizComment, comment_id)
+        if comment is None or comment.status != "VISIBLE":
+            raise HTTPException(status_code=404, detail="comment not found")
+        if comment.author_id != user.id:
+            raise HTTPException(status_code=403, detail="only the author can delete this comment")
+        require_comment_access(session, user.id, comment.quiz_id)
+        comment.body = ""
+        comment.status = "DELETED"
+        comment.updated_at = datetime.now(timezone.utc)
+        session.commit()
+    return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
+
+
+@router.get("/me/blocks", response_model=list[UUID])
+def list_blocks(
+    response: Response,
+    firebase_user: dict = Depends(require_firebase_user),
+) -> list[UUID]:
+    response.headers["Cache-Control"] = "private, no-store"
+    with Session(get_engine(settings.database_url)) as session:
+        user = active_user(session, firebase_user)
+        return list(session.scalars(select(UserBlock.blocked_user_id).where(
+            UserBlock.blocker_id == user.id
+        )).all())
+
+
+@router.put("/users/{blocked_user_id}/block", status_code=204)
+def block_user(
+    blocked_user_id: UUID,
+    firebase_user: dict = Depends(require_firebase_user),
+) -> Response:
+    with Session(get_engine(settings.database_url)) as session:
+        user = active_user(session, firebase_user)
+        if blocked_user_id == user.id:
+            raise HTTPException(status_code=400, detail="cannot block yourself")
+        target = session.get(User, blocked_user_id)
+        if target is None or target.state != "ACTIVE":
+            raise HTTPException(status_code=404, detail="user not found")
+        if session.get(UserBlock, (user.id, blocked_user_id)) is None:
+            session.add(UserBlock(blocker_id=user.id, blocked_user_id=blocked_user_id))
+            try:
+                session.commit()
+            except IntegrityError:
+                session.rollback()
+                if session.get(UserBlock, (user.id, blocked_user_id)) is None:
+                    raise
+    return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
+
+
+@router.delete("/users/{blocked_user_id}/block", status_code=204)
+def unblock_user(
+    blocked_user_id: UUID,
+    firebase_user: dict = Depends(require_firebase_user),
+) -> Response:
+    with Session(get_engine(settings.database_url)) as session:
+        user = active_user(session, firebase_user)
+        session.execute(delete(UserBlock).where(
+            UserBlock.blocker_id == user.id,
+            UserBlock.blocked_user_id == blocked_user_id,
+        ))
+        session.commit()
+    return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
+
+
+@router.post("/reports", response_model=ReportReceipt, status_code=201)
+def report_content(
+    request: ReportCreate,
+    response: Response,
+    firebase_user: dict = Depends(require_firebase_user),
+) -> ReportReceipt:
+    response.headers["Cache-Control"] = "private, no-store"
+    with Session(get_engine(settings.database_url)) as session:
+        reporter = active_user(session, firebase_user)
+        target_snapshot: Optional[str] = None
+        if request.targetType == "QUIZ":
+            try:
+                target_id = UUID(request.targetId)
+            except ValueError as error:
+                raise HTTPException(status_code=404, detail="quiz not found") from error
+            published_question(session, target_id)
+            normalized_target_id = str(target_id)
+        elif request.targetType == "COMMENT":
+            try:
+                comment_id = int(request.targetId)
+            except ValueError as error:
+                raise HTTPException(status_code=404, detail="comment not found") from error
+            comment = session.get(QuizComment, comment_id)
+            if comment is None or comment.status != "VISIBLE":
+                raise HTTPException(status_code=404, detail="comment not found")
+            published_question(session, comment.quiz_id)
+            normalized_target_id = str(comment_id)
+            target_snapshot = comment.body
+        else:
+            try:
+                target_id = UUID(request.targetId)
+            except ValueError as error:
+                raise HTTPException(status_code=404, detail="user not found") from error
+            target = session.get(User, target_id)
+            if target is None or target.state != "ACTIVE" or target.id == reporter.id:
+                raise HTTPException(status_code=404, detail="user not found")
+            normalized_target_id = str(target_id)
+
+        report = session.scalar(select(ContentReport).where(
+            ContentReport.reporter_id == reporter.id,
+            ContentReport.target_type == request.targetType,
+            ContentReport.target_id == normalized_target_id,
+        ))
+        if report is None:
+            report = ContentReport(
+                reporter_id=reporter.id,
+                target_type=request.targetType,
+                target_id=normalized_target_id,
+                target_snapshot=target_snapshot,
+                reason=request.reason,
+                details=request.details.strip() if request.details else None,
+                status="OPEN",
+            )
+            session.add(report)
+            try:
+                session.commit()
+            except IntegrityError:
+                session.rollback()
+                report = session.scalar(select(ContentReport).where(
+                    ContentReport.reporter_id == reporter.id,
+                    ContentReport.target_type == request.targetType,
+                    ContentReport.target_id == normalized_target_id,
+                ))
+                if report is None:
+                    raise
+        session.refresh(report)
+        return ReportReceipt(id=report.id, status=report.status)
+
+
+@router.get("/admin/reports", response_model=list[ReportResponse])
+def list_reports(
+    response: Response,
+    limit: int = Query(default=20, ge=1, le=50),
+    firebase_user: dict = Depends(require_firebase_user),
+) -> list[ReportResponse]:
+    response.headers["Cache-Control"] = "private, no-store"
+    with Session(get_engine(settings.database_url)) as session:
+        moderator_user(session, firebase_user)
+        reports = session.scalars(select(ContentReport).where(
+            ContentReport.status == "OPEN"
+        ).order_by(ContentReport.created_at, ContentReport.id).limit(limit)).all()
+        results = []
+        for report in reports:
+            results.append(ReportResponse(
+                id=report.id,
+                targetType=report.target_type,
+                targetId=report.target_id,
+                reason=report.reason,
+                details=report.details,
+                status=report.status,
+                targetBody=report.target_snapshot,
+            ))
+        return results
+
+
+@router.post("/admin/comments/{comment_id}/remove", status_code=204)
+def moderate_remove_comment(
+    comment_id: int,
+    request: CommentRemovalRequest,
+    firebase_user: dict = Depends(require_firebase_user),
+) -> Response:
+    reason = request.reason.strip()
+    if not reason:
+        raise HTTPException(status_code=422, detail="removal reason cannot be blank")
+    with Session(get_engine(settings.database_url)) as session:
+        moderator = moderator_user(session, firebase_user)
+        comment = session.get(QuizComment, comment_id)
+        if comment is None:
+            raise HTTPException(status_code=404, detail="comment not found")
+        if comment.status == "VISIBLE":
+            comment.status = "REMOVED"
+            comment.removal_reason = reason
+            comment.removed_by_id = moderator.id
+            comment.updated_at = datetime.now(timezone.utc)
+            session.commit()
+    return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
+
+
+@router.post("/admin/reports/{report_id}/resolve", status_code=204)
+def resolve_report(
+    report_id: UUID,
+    firebase_user: dict = Depends(require_firebase_user),
+) -> Response:
+    with Session(get_engine(settings.database_url)) as session:
+        moderator = moderator_user(session, firebase_user)
+        report = session.get(ContentReport, report_id)
+        if report is None:
+            raise HTTPException(status_code=404, detail="report not found")
+        if report.status == "OPEN":
+            report.status = "RESOLVED"
+            report.resolved_by_id = moderator.id
+            report.resolved_at = datetime.now(timezone.utc)
+            session.commit()
+    return Response(status_code=204, headers={"Cache-Control": "private, no-store"})

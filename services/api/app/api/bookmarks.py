@@ -18,6 +18,7 @@ from app.config import settings
 from app.database import get_engine
 from app.firebase_auth import require_firebase_user
 from app.models import QuestionVersion, Quiz, QuizBookmark
+from app.safety import block_relationship, ensure_users_not_blocked
 
 router = APIRouter(tags=["bookmarks"])
 
@@ -52,7 +53,8 @@ def bookmark_quiz(
     response.headers["Cache-Control"] = "private, no-store"
     with Session(get_engine(settings.database_url)) as session:
         user = active_user(session, firebase_user)
-        published_question(session, quiz_id)
+        quiz, _ = published_question(session, quiz_id)
+        ensure_users_not_blocked(session, user.id, quiz.author_id)
         if bookmark_for_user(session, user.id, quiz_id) is None:
             session.add(QuizBookmark(user_id=user.id, quiz_id=quiz_id))
             try:
@@ -105,6 +107,7 @@ def list_bookmarks(
             .join(Quiz, Quiz.id == QuizBookmark.quiz_id)
             .join(QuestionVersion, Quiz.question_version_id == QuestionVersion.id)
             .where(QuizBookmark.user_id == user.id, public_question_condition())
+            .where(~block_relationship(user.id, Quiz.author_id))
         )
         if cursor_id is not None:
             query = query.where(QuizBookmark.id < cursor_id)

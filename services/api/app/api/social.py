@@ -11,6 +11,7 @@ from app.config import settings
 from app.database import get_engine
 from app.firebase_auth import require_firebase_user
 from app.models import QuizLike
+from app.safety import ensure_users_not_blocked
 
 router = APIRouter(prefix="/quizzes", tags=["social"])
 
@@ -36,7 +37,8 @@ def like_quiz(
     response.headers["Cache-Control"] = "private, no-store"
     with Session(get_engine(settings.database_url)) as session:
         user = active_user(session, firebase_user)
-        published_question(session, quiz_id)
+        quiz, _ = published_question(session, quiz_id)
+        ensure_users_not_blocked(session, user.id, quiz.author_id)
         if session.get(QuizLike, (user.id, quiz_id)) is None:
             session.add(QuizLike(user_id=user.id, quiz_id=quiz_id))
             try:

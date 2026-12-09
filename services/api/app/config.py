@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     )
     firebase_project_id: str = "demo-social-quiz"
     firebase_verification_only: bool = False
+    moderator_firebase_uids: str = ""
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
