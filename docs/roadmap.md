@@ -158,6 +158,12 @@ Dedicated social topic pages filter quiz posts; cards link to their active
 topics and approved public exam cycles. Following also includes reviewed
 quizzes mapped to followed exam cycles.
 
+- [x] Add moderator-curated, ordered, untimed exam practice series. Series
+  contain reviewed questions mapped to the selected current syllabus; opening
+  a question uses its existing quiz and preserves its first attempt. A series
+  is unavailable if one of its quiz posts is withdrawn.
+- [ ] Populate practice series through moderator review. No series is
+  automatically published when the feature is installed.
 - [~] Verified notice snapshots now retain source URL, publication date,
   retrieval/check timestamps, checksum, date certainty, moderator reviewer, and
   correction reason. The migration preserves existing approved-cycle evidence; public
@@ -305,7 +311,12 @@ their review and operational gates pass.
 - [ ] Timed mock assessments: immutable mock versions, server-owned deadline,
   resume, persisted/flagged answers, atomic idempotent submission, verified
   scoring/negative marking, release policy, and no answer/rank leakage before
-  release.
+  release. The planned first version will use moderator curation, per-mock
+  duration and scoring, and release results after submission or expiry.
+  Mock attempts must remain separate from individual quiz first attempts.
+  Public quiz questions can already reveal answers through normal practice;
+  a private reviewed question pool is needed before claiming mock answer
+  confidentiality. Untimed practice series are not timed assessments.
 - [ ] Allowlisted notice monitoring that stages source changes for human
   review; never auto-publish parsed notice facts.
 - [ ] AI-assisted drafting behind feature flags, strict quotas/cost controls,

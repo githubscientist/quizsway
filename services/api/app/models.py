@@ -114,6 +114,44 @@ class Quiz(Base):
     )
 
 
+class ExamPracticeSeries(Base):
+    __tablename__ = "exam_practice_series"
+    __table_args__ = (
+        Index("ix_exam_practice_series_cycle_id", "cycle_id", "id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    cycle_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("exam_cycles.id", ondelete="RESTRICT"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    published_by: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ExamPracticeSeriesItem(Base):
+    __tablename__ = "exam_practice_series_items"
+    __table_args__ = (
+        UniqueConstraint("series_id", "quiz_id", name="uq_practice_series_quiz"),
+        CheckConstraint("position >= 0", name="ck_practice_series_position"),
+    )
+
+    series_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("exam_practice_series.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    quiz_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("quizzes.id", ondelete="RESTRICT"), nullable=False
+    )
+    question_version_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("question_versions.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+
 class QuizLike(Base):
     __tablename__ = "quiz_likes"
     __table_args__ = (Index("ix_quiz_likes_quiz_id", "quiz_id"),)

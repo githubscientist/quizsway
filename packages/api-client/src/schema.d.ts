@@ -123,6 +123,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/practice-series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish Series */
+        post: operations["publish_series_v1_admin_practice_series_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/reports": {
         parameters: {
             query?: never;
@@ -218,6 +235,23 @@ export interface paths {
         };
         /** Get Cycle Notice History */
         get: operations["get_cycle_notice_history_v1_exam_cycles__cycle_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/exam-cycles/{cycle_id}/practice-series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Series */
+        get: operations["list_series_v1_exam_cycles__cycle_id__practice_series_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -577,6 +611,23 @@ export interface paths {
         };
         /** Followed Topics */
         get: operations["followed_topics_v1_me_topics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/practice-series/{series_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Series */
+        get: operations["get_series_v1_practice_series__series_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1376,6 +1427,23 @@ export interface components {
             /** Lastattemptat */
             lastAttemptAt: string | null;
         };
+        /** PublishSeriesRequest */
+        PublishSeriesRequest: {
+            /**
+             * Cycleid
+             * Format: uuid
+             */
+            cycleId: string;
+            /** Quizids */
+            quizIds: string[];
+            /**
+             * Requestid
+             * Format: uuid
+             */
+            requestId: string;
+            /** Title */
+            title: string;
+        };
         /** QuizResponse */
         QuizResponse: {
             /** Authorid */
@@ -1512,6 +1580,49 @@ export interface components {
             /** Bookmarkid */
             bookmarkId: number;
             quiz: components["schemas"]["QuizResponse"];
+        };
+        /** SeriesDetail */
+        SeriesDetail: {
+            /**
+             * Cycleid
+             * Format: uuid
+             */
+            cycleId: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Questioncount */
+            questionCount: number;
+            /** Quizzes */
+            quizzes: components["schemas"]["QuizResponse"][];
+            /** Title */
+            title: string;
+        };
+        /** SeriesPage */
+        SeriesPage: {
+            /** Items */
+            items: components["schemas"]["SeriesSummary"][];
+            /** Nextcursor */
+            nextCursor: string | null;
+        };
+        /** SeriesSummary */
+        SeriesSummary: {
+            /**
+             * Cycleid
+             * Format: uuid
+             */
+            cycleId: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Questioncount */
+            questionCount: number;
+            /** Title */
+            title: string;
         };
         /** SubmitRequest */
         SubmitRequest: {
@@ -1849,6 +1960,50 @@ export interface operations {
             };
         };
     };
+    publish_series_v1_admin_practice_series_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishSeriesRequest"];
+            };
+        };
+        responses: {
+            /** @description Idempotent replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesDetail"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_reports_v1_admin_reports_get: {
         parameters: {
             query?: {
@@ -2050,6 +2205,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CycleNoticeHistoryResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_series_v1_exam_cycles__cycle_id__practice_series_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                cycle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesPage"];
                 };
             };
             /** @description Validation Error */
@@ -2792,6 +2981,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": string[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_series_v1_practice_series__series_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                series_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesDetail"];
                 };
             };
             /** @description Validation Error */

@@ -10,6 +10,7 @@ from app.api.feed import router as feed_router
 from app.api.guidelines import router as guidelines_router
 from app.api.health import router as health_router
 from app.api.me import router as me_router
+from app.api.practice_series import router as practice_series_router
 from app.api.quizzes import router as quizzes_router
 from app.api.social import router as social_router
 from app.api.syllabuses import router as syllabuses_router
@@ -36,6 +37,7 @@ app.include_router(creator_studio_router, prefix="/v1")
 app.include_router(feed_router, prefix="/v1")
 app.include_router(guidelines_router, prefix="/v1")
 app.include_router(me_router, prefix="/v1")
+app.include_router(practice_series_router, prefix="/v1")
 app.include_router(quizzes_router, prefix="/v1")
 app.include_router(syllabuses_router, prefix="/v1")
 app.include_router(topics_router, prefix="/v1")

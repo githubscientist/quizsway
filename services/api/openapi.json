@@ -1719,6 +1719,44 @@
         "title": "ProgressResponse",
         "type": "object"
       },
+      "PublishSeriesRequest": {
+        "properties": {
+          "cycleId": {
+            "format": "uuid",
+            "title": "Cycleid",
+            "type": "string"
+          },
+          "quizIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 2,
+            "title": "Quizids",
+            "type": "array"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId",
+          "cycleId",
+          "title",
+          "quizIds"
+        ],
+        "title": "PublishSeriesRequest",
+        "type": "object"
+      },
       "QuizResponse": {
         "properties": {
           "authorId": {
@@ -2126,6 +2164,103 @@
           "bookmarkId"
         ],
         "title": "SavedQuiz",
+        "type": "object"
+      },
+      "SeriesDetail": {
+        "properties": {
+          "cycleId": {
+            "format": "uuid",
+            "title": "Cycleid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "questionCount": {
+            "title": "Questioncount",
+            "type": "integer"
+          },
+          "quizzes": {
+            "items": {
+              "$ref": "#/components/schemas/QuizResponse"
+            },
+            "title": "Quizzes",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "cycleId",
+          "title",
+          "questionCount",
+          "quizzes"
+        ],
+        "title": "SeriesDetail",
+        "type": "object"
+      },
+      "SeriesPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "title": "SeriesPage",
+        "type": "object"
+      },
+      "SeriesSummary": {
+        "properties": {
+          "cycleId": {
+            "format": "uuid",
+            "title": "Cycleid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "questionCount": {
+            "title": "Questioncount",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "cycleId",
+          "title",
+          "questionCount"
+        ],
+        "title": "SeriesSummary",
         "type": "object"
       },
       "SubmitRequest": {
@@ -2789,6 +2924,75 @@
         ]
       }
     },
+    "/v1/admin/practice-series": {
+      "post": {
+        "operationId": "publish_series_v1_admin_practice_series_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishSeriesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeriesDetail"
+                }
+              }
+            },
+            "description": "Idempotent replay"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeriesDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish Series",
+        "tags": [
+          "exam practice series"
+        ]
+      }
+    },
     "/v1/admin/reports": {
       "get": {
         "operationId": "list_reports_v1_admin_reports_get",
@@ -3131,6 +3335,78 @@
         "summary": "Get Cycle Notice History",
         "tags": [
           "exams"
+        ]
+      }
+    },
+    "/v1/exam-cycles/{cycle_id}/practice-series": {
+      "get": {
+        "operationId": "list_series_v1_exam_cycles__cycle_id__practice_series_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cycle_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Cycle Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeriesPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Series",
+        "tags": [
+          "exam practice series"
         ]
       }
     },
@@ -4529,6 +4805,65 @@
         "summary": "Followed Topics",
         "tags": [
           "topics"
+        ]
+      }
+    },
+    "/v1/practice-series/{series_id}": {
+      "get": {
+        "operationId": "get_series_v1_practice_series__series_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Series Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeriesDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Series",
+        "tags": [
+          "exam practice series"
         ]
       }
     },

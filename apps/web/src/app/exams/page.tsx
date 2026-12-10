@@ -299,6 +299,7 @@ export default function ExamsPage() {
                           View quizzes and topics
                         </Link>
                       </p>
+                      <p><Link href={`/exams/${cycle.id}/series`}>View practice series</Link></p>
                       {loading ? <span>Loading account...</span> : user ? (
                         <button
                           type="button"

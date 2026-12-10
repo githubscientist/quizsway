@@ -32,6 +32,12 @@ infrastructure are not yet implemented. In particular, the preview
 does not enforce the blueprint's terms and
 age-eligibility requirement and is not suitable for public release.
 
+Exam cycles also link to moderator-curated untimed practice series. A moderator
+can select reviewed, exam-mapped questions in order and publish a series from
+the cycle's series page. No series is published automatically. Questions
+remain individual quiz posts, and their existing first attempts are preserved.
+Timed mocks and a private mock question pool are not implemented.
+
 The intended deployment remains the blueprint's Next.js web and FastAPI
 modular monolith on separate Cloud Run services, with Cloud SQL PostgreSQL and
 Firebase Authentication. Paid provisioning requires owner approval of the

@@ -1342,6 +1342,98 @@ def test_followed_exam_adds_reviewed_quizzes_to_following_feed(syllabus_data):
     assert client.get("/v1/feed", params={"scope": "following"}).json()["items"] == []
 
 
+def test_curated_practice_series_preserves_order_and_hides_withdrawn_quizzes(
+    syllabus_data, monkeypatch
+):
+    client, cycles, _, _, _ = syllabus_data
+    quizzes = [
+        item["quiz"] for item in client.get(
+            "/v1/feed", params={"examCycleId": str(cycles[0])}
+        ).json()["items"]
+    ]
+    ids = [quiz["id"] for quiz in quizzes]
+    request = {
+        "requestId": str(uuid.uuid4()), "cycleId": str(cycles[0]),
+        "title": "  Practice set  ", "quizIds": ids,
+    }
+    assert client.post("/v1/admin/practice-series", json=request).status_code == 403
+    monkeypatch.setattr(settings, "moderator_firebase_uids", "test-user")
+    assert client.post("/v1/admin/practice-series", json={
+        **request, "quizIds": [ids[0], ids[0]],
+    }).status_code == 422
+    assert client.post("/v1/admin/practice-series", json={
+        **request, "cycleId": str(cycles[1]),
+    }).status_code == 422
+    created = client.post("/v1/admin/practice-series", json=request)
+    assert created.status_code == 201
+    series = created.json()
+    retry = client.post("/v1/admin/practice-series", json=request)
+    assert retry.status_code == 200 and retry.json() == series
+    assert client.post("/v1/admin/practice-series", json={
+        **request, "title": "Different title",
+    }).status_code == 409
+    assert series["title"] == "Practice set"
+    assert [quiz["id"] for quiz in series["quizzes"]] == ids
+    assert "explanation" not in str(series).lower()
+    assert client.get(f"/v1/exam-cycles/{cycles[0]}/practice-series").json()["items"] == [{
+        "id": series["id"], "cycleId": str(cycles[0]),
+        "title": "Practice set", "questionCount": 2,
+    }]
+    assert client.get(f"/v1/practice-series/{series['id']}").json() == series
+    second_request = {**request, "requestId": str(uuid.uuid4()), "title": "Second"}
+    assert client.post("/v1/admin/practice-series", json=second_request).status_code == 201
+    first_page = client.get(
+        f"/v1/exam-cycles/{cycles[0]}/practice-series", params={"limit": 1}
+    ).json()
+    second_page = client.get(f"/v1/exam-cycles/{cycles[0]}/practice-series", params={
+        "limit": 1, "cursor": first_page["nextCursor"],
+    }).json()
+    assert {first_page["items"][0]["id"], second_page["items"][0]["id"]} == {
+        request["requestId"], second_request["requestId"],
+    }
+    assert second_page["nextCursor"] is None
+    with Session(get_engine(settings.database_url)) as session:
+        user = session.scalar(select(User).where(User.firebase_uid == "test-user"))
+        author = User(
+            firebase_uid="series-author", handle_normalized="series-author", state="ACTIVE",
+        )
+        session.add(author)
+        session.flush()
+        quiz = session.get(Quiz, uuid.UUID(ids[0]))
+        quiz.author_id = author.id
+        session.add(UserBlock(blocker_id=user.id, blocked_user_id=author.id))
+        session.commit()
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "test-user"}
+    assert client.get(f"/v1/practice-series/{series['id']}").status_code == 404
+    app.dependency_overrides.pop(optional_firebase_user)
+    with Session(get_engine(settings.database_url)) as session:
+        quiz = session.get(Quiz, uuid.UUID(ids[0]))
+        quiz.visibility = "PRIVATE"
+        session.commit()
+    assert client.get(f"/v1/practice-series/{series['id']}").status_code == 404
+    assert client.get(f"/v1/exam-cycles/{cycles[0]}/practice-series").json()["items"] == []
+
+
+def test_concurrent_practice_series_publish_is_idempotent(syllabus_data, monkeypatch):
+    client, cycles, _, _, _ = syllabus_data
+    monkeypatch.setattr(settings, "moderator_firebase_uids", "test-user")
+    quizzes = client.get("/v1/feed", params={"examCycleId": str(cycles[0])}).json()["items"]
+    request = {
+        "requestId": str(uuid.uuid4()), "cycleId": str(cycles[0]),
+        "title": "Concurrent set", "quizIds": [item["quiz"]["id"] for item in quizzes],
+    }
+    barrier = Barrier(2)
+
+    def publish():
+        barrier.wait()
+        return client.post("/v1/admin/practice-series", json=request)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = list(executor.map(lambda _: publish(), range(2)))
+    assert sorted(response.status_code for response in responses) == [200, 201]
+    assert responses[0].json() == responses[1].json()
+
+
 def test_following_feed_intersects_exam_and_attempt_filters(syllabus_data):
     client, cycles, _, nodes, _ = syllabus_data
     app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "test-user"}
