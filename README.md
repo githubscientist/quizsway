@@ -33,12 +33,14 @@ cloud infrastructure are not yet implemented. In particular, the preview
 does not enforce the blueprint's terms and
 age-eligibility requirement and is not suitable for public release.
 
-Comment creation is limited to 10 per account in a rolling 10 minutes, and new
-reports to 10 per account in a rolling hour. Existing-report retries do not
-consume the report allowance. Limit responses include HTTP 429 and
-`Retry-After`; the web discussion shows the error. These preliminary
-account-based limits do not protect comment edits, other writes, or against
-multiple accounts. Comment creation accepts an optional UUID `idempotencyKey`:
+Comment creation and edits are each limited to 10 per account in a rolling
+10 minutes, and new reports to 10 per account in a rolling hour. An edit that
+matches the current comment text and existing-report retries do not consume
+another quota slot. Limit responses include HTTP 429 and `Retry-After`; the
+web discussion shows the error. These preliminary account-based limits do not
+protect other writes or against multiple accounts. An edit retry after a later
+different edit can overwrite that newer text; versioned edit conflict handling
+is not implemented. Comment creation accepts an optional UUID `idempotencyKey`:
 the same account and request return the existing visible comment with HTTP 200
 without using another quota slot; changed requests and removed comments return
 409. The API retains a request fingerprint until the comment is deleted or

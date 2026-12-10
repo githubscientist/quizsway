@@ -63,8 +63,8 @@ configure a production cloud deployment.
 - [x] Spoiler-safe discussion counts; comment bodies unlock after a graded
   attempt. Guidelines acceptance, plain-text comments, one reply level,
   author edit/delete, reporting, blocking, and moderator queue API exist.
-- [x] Preliminary per-account rolling limits for comment and report creation,
-  including retryable report receipts and concurrency checks on PostgreSQL.
+- [x] Preliminary per-account rolling limits for comment creation and edits
+  and report creation, including concurrency checks on PostgreSQL.
 - [x] Optional account-scoped comment creation keys prevent duplicate posts on
   retries. Web retries survive a reload in the same tab without storing the
   comment text; legacy unkeyed clients and closed tabs cannot retry safely.
@@ -222,11 +222,12 @@ interaction checks, report-resolution API, and creator draft/review screens.
   reasons, and audit moderator actions. The report queue can review/resolve
   reports and remove comments with a reason; assignment, audit history, broader
   actions, and non-moderator failure evidence remain.
-- [~] Comment creation is capped at 10 per 10 minutes and new reports at 10
-  per hour, per account. Limits are serialized via the database and return a
-  user-visible 429 and `Retry-After`; report and keyed comment retries avoid
-  another quota charge. Add controls for comment edits and other writes,
-  coordinated multi-account abuse defenses, monitoring, and policy review.
+- [~] Comment creation and edits are each capped at 10 per 10 minutes, and
+  new reports at 10 per hour, per account. Limits are serialized via the
+  database and return a user-visible 429 and `Retry-After`; report, keyed
+  comment creation, and unchanged-current-text edit retries avoid another
+  quota charge. Add versioned edit conflict handling, controls for other
+  writes, coordinated multi-account abuse defenses, monitoring, and policy review.
 - [x] Add a first editorial slice: private single-choice drafts, creator
   submission with rights attestation/source details, moderator approval or
   reasoned rejection, immutable approved versions, and separately versioned

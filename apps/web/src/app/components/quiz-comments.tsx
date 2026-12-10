@@ -4,6 +4,7 @@ import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useFirebaseAuth } from "../providers/firebase-auth";
 import { prepareCommentRetry } from "./comment-retry";
+import { responseError } from "./response-error";
 
 type QuizComment = {
   id: number;
@@ -28,16 +29,6 @@ const reportReasons: Array<{ value: ReportReason; label: string }> = [
   { value: "MISLEADING", label: "Misleading content" },
   { value: "OTHER", label: "Other" },
 ];
-
-async function responseError(response: Response, fallback: string) {
-  try {
-    const data = (await response.json()) as { detail?: unknown };
-    if (typeof data.detail === "string") return data.detail;
-  } catch {
-    return fallback;
-  }
-  return fallback;
-}
 
 export function QuizComments({
   quizId,

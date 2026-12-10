@@ -30,6 +30,8 @@ router = APIRouter(tags=["comments and safety"])
 
 COMMENT_LIMIT = 10
 COMMENT_WINDOW = timedelta(minutes=10)
+COMMENT_EDIT_LIMIT = 10
+COMMENT_EDIT_WINDOW = timedelta(minutes=10)
 REPORT_LIMIT = 10
 REPORT_WINDOW = timedelta(hours=1)
 
@@ -135,18 +137,33 @@ def rate_limit_time(session: Session) -> datetime:
     return now
 
 
-def enforce_creation_limit(
-    session: Session, user_id: UUID, kind: Literal["comments", "reports"], now: datetime
+def enforce_write_limit(
+    session: Session, user_id: UUID, kind: Literal["comments", "comment edits", "reports"],
+    now: datetime,
 ) -> None:
-    model = QuizComment if kind == "comments" else ContentReport
-    owner = QuizComment.author_id if kind == "comments" else ContentReport.reporter_id
-    limit, window = (
-        (COMMENT_LIMIT, COMMENT_WINDOW) if kind == "comments" else (REPORT_LIMIT, REPORT_WINDOW)
-    )
-    created = session.scalars(
-        select(model.created_at).where(owner == user_id, model.created_at > now - window)
-        .order_by(model.created_at).limit(limit)
-    ).all()
+    if kind == "comment edits":
+        limit, window = COMMENT_EDIT_LIMIT, COMMENT_EDIT_WINDOW
+        query = (
+            select(QuizCommentEdit.created_at)
+            .join(QuizComment, QuizComment.id == QuizCommentEdit.comment_id)
+            .where(
+                QuizComment.author_id == user_id, QuizCommentEdit.editor_id == user_id,
+                QuizCommentEdit.created_at > now - window,
+            )
+            .order_by(QuizCommentEdit.created_at)
+        )
+    else:
+        model = QuizComment if kind == "comments" else ContentReport
+        owner = QuizComment.author_id if kind == "comments" else ContentReport.reporter_id
+        limit, window = (
+            (COMMENT_LIMIT, COMMENT_WINDOW) if kind == "comments" else (REPORT_LIMIT, REPORT_WINDOW)
+        )
+        query = (
+            select(model.created_at)
+            .where(owner == user_id, model.created_at > now - window)
+            .order_by(model.created_at)
+        )
+    created = session.scalars(query.limit(limit)).all()
     if len(created) >= limit:
         oldest = created[0]
         if oldest.tzinfo is None:
@@ -294,7 +311,7 @@ def create_comment(
                 raise HTTPException(status_code=422, detail="replies cannot have replies")
             ensure_users_not_blocked(session, user.id, parent.author_id)
         now = rate_limit_time(session)
-        enforce_creation_limit(session, user.id, "comments", now)
+        enforce_write_limit(session, user.id, "comments", now)
         comment = QuizComment(
             quiz_id=quiz_id,
             author_id=user.id,
@@ -311,7 +328,13 @@ def create_comment(
         return comment_response(comment)
 
 
-@router.patch("/comments/{comment_id}", response_model=CommentResponse)
+@router.patch(
+    "/comments/{comment_id}", response_model=CommentResponse,
+    responses={429: {
+        "description": "Comment edit limit reached",
+        "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds"}},
+    }},
+)
 def edit_comment(
     comment_id: int,
     request: CommentEditRequest,
@@ -331,11 +354,24 @@ def edit_comment(
             raise HTTPException(status_code=403, detail="only the author can edit this comment")
         require_comment_access(session, user.id, comment.quiz_id)
         require_guidelines_accepted(user)
+        lock_active_user(session, user.id)
+        comment = session.scalar(
+            select(QuizComment).where(QuizComment.id == comment_id).with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if comment is None or comment.status != "VISIBLE":
+            raise HTTPException(status_code=404, detail="comment not found")
+        if comment.author_id != user.id:
+            raise HTTPException(status_code=403, detail="only the author can edit this comment")
+        if comment.body == body:
+            return comment_response(comment)
+        now = rate_limit_time(session)
+        enforce_write_limit(session, user.id, "comment edits", now)
         session.add(QuizCommentEdit(
-            comment_id=comment.id, editor_id=user.id, previous_body=comment.body,
+            comment_id=comment.id, editor_id=user.id, previous_body=comment.body, created_at=now,
         ))
         comment.body = body
-        comment.updated_at = datetime.now(timezone.utc)
+        comment.updated_at = now
         session.commit()
         session.refresh(comment)
         return comment_response(comment)
@@ -467,7 +503,7 @@ def report_content(
         ))
         if report is None:
             now = rate_limit_time(session)
-            enforce_creation_limit(session, reporter.id, "reports", now)
+            enforce_write_limit(session, reporter.id, "reports", now)
             report = ContentReport(
                 reporter_id=reporter.id,
                 target_type=request.targetType,

@@ -3697,6 +3697,17 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "Comment edit limit reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "summary": "Edit Comment",

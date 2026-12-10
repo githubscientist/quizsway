@@ -449,6 +449,122 @@ def test_comment_creation_limit_counts_deleted_comments_and_expires(quiz_client,
     assert client.post(path, json={"body": "After expiry"}).status_code == 201
 
 
+def test_comment_edit_limit_counts_across_comments_and_allows_unchanged_retry(quiz_client):
+    client, quiz_id, version_id = quiz_client
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json={
+        "questionVersionId": str(version_id), "optionId": "a",
+        "idempotencyKey": "comment-edit-limit",
+    }).status_code == 200
+    assert client.post("/v1/me/community-guidelines/accept").status_code == 204
+    path = f"/v1/quizzes/{quiz_id}/comments"
+    first = client.post(path, json={"body": "First"}).json()["id"]
+    second = client.post(path, json={"body": "Second"}).json()["id"]
+    for i in range(10):
+        comment_id = first if i < 5 else second
+        edited = client.patch(f"/v1/comments/{comment_id}", json={"body": f"Edit {i}"})
+        assert edited.status_code == 200
+    assert client.delete(f"/v1/comments/{first}").status_code == 204
+    edit_path = f"/v1/comments/{second}"
+    limited = client.patch(
+        edit_path, json={"body": "Eleventh"}, headers={"Origin": "http://localhost:3000"},
+    )
+    assert limited.status_code == 429
+    assert 1 <= int(limited.headers["retry-after"]) <= 600
+    assert limited.headers["cache-control"] == "private, no-store"
+    assert limited.headers["access-control-expose-headers"] == "Retry-After"
+    assert "Too many comment edits" in limited.json()["detail"]
+    assert client.patch(edit_path, json={"body": "Edit 9"}).status_code == 200
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "another-editor"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json={
+        "questionVersionId": str(version_id), "optionId": "a",
+        "idempotencyKey": "another-editor-attempt",
+    }).status_code == 200
+    assert client.post("/v1/me/community-guidelines/accept").status_code == 204
+    other = client.post(path, json={"body": "Other user's comment"}).json()["id"]
+    assert client.patch(f"/v1/comments/{other}", json={"body": "Other edit"}).status_code == 200
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "test-user"}
+    with Session(get_engine(settings.database_url)) as session:
+        edits = session.scalars(select(QuizCommentEdit).where(
+            QuizCommentEdit.comment_id.in_([first, second])
+        ).order_by(QuizCommentEdit.id)).all()
+        assert len(edits) == 10
+        edits[0].created_at = datetime.now(timezone.utc) - timedelta(minutes=11)
+        session.commit()
+    assert client.patch(edit_path, json={"body": "After expiry"}).status_code == 200
+    assert client.patch(edit_path, json={"body": "Too soon"}).status_code == 429
+
+
+@pytest.mark.parametrize("same_body", [False, True])
+def test_concurrent_comment_edits_respect_limit_and_preserve_history(
+    quiz_client, monkeypatch, same_body
+):
+    client, quiz_id, version_id = quiz_client
+    monkeypatch.setattr(comments, "COMMENT_EDIT_LIMIT", 1)
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json={
+        "questionVersionId": str(version_id), "optionId": "a",
+        "idempotencyKey": "concurrent-comment-edit",
+    }).status_code == 200
+    assert client.post("/v1/me/community-guidelines/accept").status_code == 204
+    created = client.post(f"/v1/quizzes/{quiz_id}/comments", json={"body": "Original"})
+    comment_id = created.json()["id"]
+    barrier = Barrier(2)
+
+    def edit(index):
+        barrier.wait()
+        body = "Same edit" if same_body else f"Edit {index}"
+        return client.patch(f"/v1/comments/{comment_id}", json={"body": body})
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = list(executor.map(edit, range(2)))
+    assert sorted(response.status_code for response in responses) == (
+        [200, 200] if same_body else [200, 429]
+    )
+    with Session(get_engine(settings.database_url)) as session:
+        history = session.scalars(select(QuizCommentEdit)).all()
+        assert len(history) == 1
+        assert history[0].previous_body == "Original"
+
+
+def test_comment_edit_waiting_for_moderation_cannot_edit_removed_comment(quiz_client, monkeypatch):
+    client, quiz_id, version_id = quiz_client
+    engine = get_engine(settings.database_url)
+    if engine.dialect.name != "postgresql":
+        pytest.skip("requires PostgreSQL row locks")
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json={
+        "questionVersionId": str(version_id), "optionId": "a",
+        "idempotencyKey": "moderated-comment-edit",
+    }).status_code == 200
+    assert client.post("/v1/me/community-guidelines/accept").status_code == 204
+    comment_id = client.post(
+        f"/v1/quizzes/{quiz_id}/comments", json={"body": "Original"}
+    ).json()["id"]
+    waiting = Event()
+    original_lock = comments.lock_active_user
+
+    def signal_lock(session, user_id):
+        original_lock(session, user_id)
+        waiting.set()
+
+    monkeypatch.setattr(comments, "lock_active_user", signal_lock)
+    with Session(engine) as moderator:
+        comment = moderator.get(QuizComment, comment_id)
+        comment.status = "REMOVED"
+        moderator.flush()
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            result = executor.submit(
+                client.patch, f"/v1/comments/{comment_id}", json={"body": "After removal"},
+            )
+            try:
+                assert waiting.wait(timeout=5)
+            finally:
+                moderator.commit()
+            assert result.result(timeout=5).status_code == 404
+    with Session(engine) as session:
+        assert session.get(QuizComment, comment_id).body == "Original"
+        assert session.query(QuizCommentEdit).count() == 0
+
+
 def test_comment_retries_are_safe_at_limit_and_after_edit_or_deletion(quiz_client, monkeypatch):
     client, quiz_id, version_id = quiz_client
     monkeypatch.setattr(comments, "COMMENT_LIMIT", 2)
