@@ -93,7 +93,7 @@ export default function TopicsPage() {
           {topics?.map((topic) => (
             <article className="exam-card" key={topic.id}>
               <div className="exam-cycle-heading">
-                <h2>{topic.name}</h2>
+                <h2><Link href={`/topics/${encodeURIComponent(topic.slug)}`}>{topic.name}</Link></h2>
                 {loading ? <span>Loading account...</span> : user ? (
                   <button type="button" disabled={!followedIds || Boolean(busy)}
                     aria-pressed={Boolean(followedIds?.includes(topic.id))}
@@ -102,6 +102,9 @@ export default function TopicsPage() {
                   </button>
                 ) : <Link className="exam-signin" href="/signin">Sign in to follow</Link>}
               </div>
+              <Link className="text-link" href={`/topics/${encodeURIComponent(topic.slug)}`}>
+                View quizzes
+              </Link>
             </article>
           ))}
         </div>

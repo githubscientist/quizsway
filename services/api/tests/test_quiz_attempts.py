@@ -1247,6 +1247,101 @@ def test_syllabus_feed_filters_deduplicates_and_hides_drafts(syllabus_data):
     }).json()["items"] == []
 
 
+def test_topic_feed_and_discovery_labels_are_filtered_and_paginated(syllabus_data):
+    client, cycles, _, nodes, _ = syllabus_data
+    with Session(get_engine(settings.database_url)) as session:
+        versions = [
+            session.scalar(select(QuestionExamMap.question_version_id).where(
+                QuestionExamMap.node_id == node,
+                QuestionExamMap.review_state == "APPROVED",
+            ))
+            for node in nodes[:2]
+        ]
+        active = Topic(slug="discovery-topic", name="Discovery", active=True)
+        inactive = Topic(slug="inactive-topic", name="Hidden", active=False)
+        other = Topic(slug="other-topic", name="Other", active=True)
+        session.add_all([active, inactive, other])
+        session.flush()
+        for version in versions:
+            session.add(QuestionTopic(question_version_id=version, topic_id=active.id))
+        session.add(QuestionTopic(question_version_id=versions[0], topic_id=inactive.id))
+        reviewer = session.scalar(select(User).where(User.firebase_uid == "test-user"))
+        now = datetime.now(timezone.utc)
+        hidden_syllabus = SyllabusVersion(
+            id=uuid.uuid4(), cycle_id=cycles[2], version_number=1, scope="Hidden",
+            is_complete=False, is_current=True, review_state="APPROVED",
+            source_url="https://example.org/syllabus", source_sha256="b" * 64,
+            verified_at=now, reviewed_by=reviewer.id, reviewed_at=now,
+        )
+        session.add(hidden_syllabus)
+        session.flush()
+        hidden_node = SyllabusNode(
+            id=uuid.uuid4(), version_id=hidden_syllabus.id, code="hidden",
+            title="Hidden", position=0,
+        )
+        session.add(hidden_node)
+        session.flush()
+        session.add_all([
+            QuestionExamMap(
+                question_version_id=versions[0], node_id=hidden_node.id,
+                review_state="APPROVED", reviewed_by=reviewer.id, reviewed_at=now,
+            ),
+            QuestionExamMap(
+                question_version_id=versions[0], node_id=nodes[1],
+                review_state="APPROVED", reviewed_by=reviewer.id, reviewed_at=now,
+            ),
+        ])
+        session.commit()
+
+    all_items = client.get("/v1/feed", params={"topic": "discovery-topic"}).json()["items"]
+    first_question = next(
+        item for item in all_items if item["quiz"]["questionVersionId"] == str(versions[0])
+    )
+    labels = [exam["cycleId"] for exam in first_question["exams"]]
+    assert set(labels) == {str(cycles[0]), str(cycles[1])}
+    assert len(labels) == 2
+    first = client.get("/v1/feed", params={"topic": "discovery-topic", "limit": 1})
+    assert first.status_code == 200
+    assert first.json()["items"][0]["topics"] == [{"slug": "discovery-topic", "name": "Discovery"}]
+    assert {item["cycleId"] for item in first.json()["items"][0]["exams"]} <= {
+        str(cycles[0]), str(cycles[1]),
+    }
+    assert first.json()["items"][0]["exams"]
+    cursor = first.json()["nextCursor"]
+    second = client.get("/v1/feed", params={
+        "topic": "discovery-topic", "limit": 1, "cursor": cursor,
+    })
+    assert len(second.json()["items"]) == 1
+    assert first.json()["items"][0]["quiz"]["questionId"] != (
+        second.json()["items"][0]["quiz"]["questionId"]
+    )
+    assert client.get("/v1/feed", params={
+        "topic": "other-topic", "cursor": cursor,
+    }).status_code == 409
+    assert client.get("/v1/feed", params={"topic": "inactive-topic"}).status_code == 404
+    assert client.get("/v1/feed", params={"topic": "unknown"}).status_code == 404
+    assert client.get("/v1/feed", params={"topic": "other-topic"}).json()["items"] == []
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "test-user"}
+    assert client.get("/v1/feed", params={
+        "topic": "discovery-topic", "scope": "following", "cursor": "following",
+    }).status_code == 400
+
+
+def test_followed_exam_adds_reviewed_quizzes_to_following_feed(syllabus_data):
+    client, cycles, _, nodes, _ = syllabus_data
+    app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "test-user"}
+    assert client.get("/v1/feed", params={"scope": "following"}).json()["items"] == []
+    assert client.put(f"/v1/me/exam-goals/{cycles[0]}", json={}).status_code == 200
+    result = client.get("/v1/feed", params={"scope": "following"})
+    assert len(result.json()["items"]) == 2
+    assert len({item["quiz"]["questionId"] for item in result.json()["items"]}) == 2
+    assert len(client.get("/v1/feed", params={
+        "scope": "following", "examCycleId": str(cycles[0]), "nodeId": str(nodes[0]),
+    }).json()["items"]) == 1
+    assert client.delete(f"/v1/me/exam-goals/{cycles[0]}").status_code == 204
+    assert client.get("/v1/feed", params={"scope": "following"}).json()["items"] == []
+
+
 def test_following_feed_intersects_exam_and_attempt_filters(syllabus_data):
     client, cycles, _, nodes, _ = syllabus_data
     app.dependency_overrides[optional_firebase_user] = lambda: {"uid": "test-user"}

@@ -294,6 +294,11 @@ export default function ExamsPage() {
                         <h3 id={`cycle-${cycle.id}`}>{cycle.title}</h3>
                         <p>{cycle.status.replaceAll("_", " ")} · {cycle.timezone}</p>
                       </div>
+                      <p>
+                        <Link href={`/?examCycleId=${cycle.id}#practice`}>
+                          View quizzes and topics
+                        </Link>
+                      </p>
                       {loading ? <span>Loading account...</span> : user ? (
                         <button
                           type="button"

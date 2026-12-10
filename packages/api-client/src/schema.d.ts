@@ -1238,6 +1238,16 @@ export interface components {
             /** Topics */
             topics: components["schemas"]["NodeProgress"][];
         };
+        /** FeedExam */
+        FeedExam: {
+            /**
+             * Cycleid
+             * Format: uuid
+             */
+            cycleId: string;
+            /** Title */
+            title: string;
+        };
         /** FeedItem */
         FeedItem: {
             attempt: components["schemas"]["AttemptResponse"] | null;
@@ -1245,11 +1255,15 @@ export interface components {
             bookmarkedByMe: boolean;
             /** Commentcount */
             commentCount: number;
+            /** Exams */
+            exams: components["schemas"]["FeedExam"][];
             /** Likecount */
             likeCount: number;
             /** Likedbyme */
             likedByMe: boolean;
             quiz: components["schemas"]["QuizResponse"];
+            /** Topics */
+            topics: components["schemas"]["FeedTopic"][];
         };
         /** FeedResponse */
         FeedResponse: {
@@ -1259,6 +1273,13 @@ export interface components {
             nextCursor: string | null;
             /** Syllabusversionid */
             syllabusVersionId?: string | null;
+        };
+        /** FeedTopic */
+        FeedTopic: {
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
         };
         /** GoalResponse */
         GoalResponse: {
@@ -2146,6 +2167,7 @@ export interface operations {
                 examCycleId?: string | null;
                 nodeId?: string | null;
                 quizId?: string | null;
+                topic?: string | null;
                 limit?: number;
                 cursor?: string | null;
             };

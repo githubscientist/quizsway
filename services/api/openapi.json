@@ -1311,6 +1311,25 @@
         "title": "ExamDashboard",
         "type": "object"
       },
+      "FeedExam": {
+        "properties": {
+          "cycleId": {
+            "format": "uuid",
+            "title": "Cycleid",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cycleId",
+          "title"
+        ],
+        "title": "FeedExam",
+        "type": "object"
+      },
       "FeedItem": {
         "properties": {
           "attempt": {
@@ -1331,6 +1350,13 @@
             "title": "Commentcount",
             "type": "integer"
           },
+          "exams": {
+            "items": {
+              "$ref": "#/components/schemas/FeedExam"
+            },
+            "title": "Exams",
+            "type": "array"
+          },
           "likeCount": {
             "title": "Likecount",
             "type": "integer"
@@ -1341,6 +1367,13 @@
           },
           "quiz": {
             "$ref": "#/components/schemas/QuizResponse"
+          },
+          "topics": {
+            "items": {
+              "$ref": "#/components/schemas/FeedTopic"
+            },
+            "title": "Topics",
+            "type": "array"
           }
         },
         "required": [
@@ -1349,7 +1382,9 @@
           "likeCount",
           "likedByMe",
           "bookmarkedByMe",
-          "commentCount"
+          "commentCount",
+          "topics",
+          "exams"
         ],
         "title": "FeedItem",
         "type": "object"
@@ -1392,6 +1427,24 @@
           "nextCursor"
         ],
         "title": "FeedResponse",
+        "type": "object"
+      },
+      "FeedTopic": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name"
+        ],
+        "title": "FeedTopic",
         "type": "object"
       },
       "GoalResponse": {
@@ -3346,6 +3399,24 @@
                 }
               ],
               "title": "Quizid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "topic",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 120,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Topic"
             }
           },
           {

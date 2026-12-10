@@ -785,6 +785,23 @@ a {
   margin: 8px 0;
 }
 
+.quiz-discovery-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0;
+}
+
+.quiz-discovery-labels a {
+  padding: 5px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-accent-ink);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
 .exam-cycle-history {
   margin-top: 12px;
   padding: 14px;

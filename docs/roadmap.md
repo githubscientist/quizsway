@@ -54,17 +54,16 @@ configure a production cloud deployment.
   date certainty, and private cycle follow/unfollow.
 - [x] Versioned, explicitly partial syllabus pilot with reviewed topic
   mappings; exam/topic-filtered feed and a private topic progress dashboard.
-- [x] Social topic discovery/follows and a Following feed filtered by followed
-  topics.
+- [x] Social topic discovery/follows, dedicated topic feeds, and topic/exam
+  labels on quiz cards. Exam pages link directly to filtered practice.
 - [x] Per-quiz-post likes and private bookmarks/Saved list.
 - [x] Pseudonymous public creator profiles and idempotent creator follows;
-  Following includes quizzes from followed creators as well as topics.
+  Following includes quizzes from followed creators, topics, and public
+  reviewed exam mappings.
 - [x] Spoiler-safe discussion counts; comment bodies unlock after a graded
   attempt. Guidelines acceptance, plain-text comments, one reply level,
   author edit/delete, reporting, blocking, and moderator queue API exist.
 - [x] API regression coverage and web/API checks were run for these slices.
-  The local live database is at migration `0012_creator_editorial`; the latest
-  feature commit is pushed to GitHub.
 
 ### Important current limits
 
@@ -73,7 +72,8 @@ configure a production cloud deployment.
   syllabus coverage or the blueprint's proposed pilot bank.
 - [~] Creator drafts and moderator approval/rejection now work for single
   questions. Scheduling, withdrawal, published corrections, and batch imports
-  remain unimplemented.
+  remain unimplemented. Creator draft editing does not yet assign social topics
+  or exam mappings.
 - [~] Reporting/blocking has API and learner UI support, and a moderator report
   queue can resolve reports/remove comments. Audit history, assignment,
   appeals, broader moderation actions, and staffed operations remain.
@@ -153,6 +153,10 @@ overwrite first attempts.
 private exam goals, date certainty, partial versioned syllabus pilot, topic
 mapping, exam/topic filters, social topic follows, creator follows/profiles,
 Following feed, likes, and bookmarks.
+
+Dedicated social topic pages filter quiz posts; cards link to their active
+topics and approved public exam cycles. Following also includes reviewed
+quizzes mapped to followed exam cycles.
 
 - [~] Verified notice snapshots now retain source URL, publication date,
   retrieval/check timestamps, checksum, date certainty, moderator reviewer, and
