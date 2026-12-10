@@ -152,6 +152,59 @@ class ExamPracticeSeriesItem(Base):
     )
 
 
+class TimedMock(Base):
+    __tablename__ = "timed_mocks"
+    __table_args__ = (
+        CheckConstraint("duration_seconds BETWEEN 60 AND 14400", name="ck_mock_duration"),
+        CheckConstraint(
+            "correct_points > 0 AND incorrect_penalty >= 0",
+            name="ck_mock_points",
+        ),
+        Index("ix_timed_mocks_cycle_id", "cycle_id", "id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    cycle_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("exam_cycles.id", ondelete="RESTRICT"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    correct_points: Mapped[int] = mapped_column(Integer, nullable=False)
+    incorrect_penalty: Mapped[int] = mapped_column(Integer, nullable=False)
+    questions: Mapped[list[dict[str, Any]]] = mapped_column(json_type, nullable=False)
+    published_by: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class TimedMockAttempt(Base):
+    __tablename__ = "timed_mock_attempts"
+    __table_args__ = (
+        UniqueConstraint("mock_id", "user_id", name="uq_mock_attempt_user"),
+        CheckConstraint("revision >= 0", name="ck_mock_attempt_revision"),
+        CheckConstraint(
+            "(submitted_at IS NULL AND score IS NULL) OR "
+            "(submitted_at IS NOT NULL AND score IS NOT NULL)",
+            name="ck_mock_attempt_result",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    mock_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("timed_mocks.id", ondelete="RESTRICT"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    deadline_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    submitted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    answers: Mapped[dict[str, Any]] = mapped_column(json_type, nullable=False, default=dict)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    score: Mapped[Optional[int]] = mapped_column(Integer)
+
+
 class QuizLike(Base):
     __tablename__ = "quiz_likes"
     __table_args__ = (Index("ix_quiz_likes_quiz_id", "quiz_id"),)

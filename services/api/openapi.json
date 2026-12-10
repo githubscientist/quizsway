@@ -268,6 +268,38 @@
         "title": "AdminCycleResponse",
         "type": "object"
       },
+      "AnswerUpdate": {
+        "properties": {
+          "flagged": {
+            "title": "Flagged",
+            "type": "boolean"
+          },
+          "optionId": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optionid"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "optionId",
+          "flagged"
+        ],
+        "title": "AnswerUpdate",
+        "type": "object"
+      },
       "AttemptResponse": {
         "properties": {
           "attemptId": {
@@ -1567,6 +1599,305 @@
         "title": "LikeResponse",
         "type": "object"
       },
+      "MockAttemptView": {
+        "properties": {
+          "deadlineAt": {
+            "format": "date-time",
+            "title": "Deadlineat",
+            "type": "string"
+          },
+          "maximumScore": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Maximum score in hundredths.",
+            "title": "Maximumscore"
+          },
+          "mock": {
+            "$ref": "#/components/schemas/MockSummary"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/MockQuestionView"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Score in hundredths.",
+            "title": "Score"
+          },
+          "serverTime": {
+            "format": "date-time",
+            "title": "Servertime",
+            "type": "string"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "title": "Startedat",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "IN_PROGRESS",
+              "SUBMITTED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "submittedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submittedat"
+          }
+        },
+        "required": [
+          "mock",
+          "status",
+          "startedAt",
+          "deadlineAt",
+          "serverTime",
+          "revision",
+          "questions"
+        ],
+        "title": "MockAttemptView",
+        "type": "object"
+      },
+      "MockOption": {
+        "properties": {
+          "id": {
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ],
+        "title": "MockOption",
+        "type": "object"
+      },
+      "MockPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MockSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "title": "MockPage",
+        "type": "object"
+      },
+      "MockQuestion": {
+        "properties": {
+          "correctOptionId": {
+            "title": "Correctoptionid",
+            "type": "string"
+          },
+          "explanation": {
+            "maxLength": 3000,
+            "minLength": 1,
+            "title": "Explanation",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/MockOption"
+            },
+            "maxItems": 6,
+            "minItems": 2,
+            "title": "Options",
+            "type": "array"
+          },
+          "stem": {
+            "maxLength": 2000,
+            "minLength": 10,
+            "title": "Stem",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stem",
+          "options",
+          "correctOptionId",
+          "explanation"
+        ],
+        "title": "MockQuestion",
+        "type": "object"
+      },
+      "MockQuestionView": {
+        "properties": {
+          "correct": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correct"
+          },
+          "correctOptionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correctoptionid"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanation"
+          },
+          "flagged": {
+            "title": "Flagged",
+            "type": "boolean"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/MockOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "selectedOptionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selectedoptionid"
+          },
+          "stem": {
+            "title": "Stem",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "stem",
+          "options",
+          "flagged"
+        ],
+        "title": "MockQuestionView",
+        "type": "object"
+      },
+      "MockSummary": {
+        "properties": {
+          "correctPoints": {
+            "description": "Points in hundredths.",
+            "title": "Correctpoints",
+            "type": "integer"
+          },
+          "cycleId": {
+            "format": "uuid",
+            "title": "Cycleid",
+            "type": "string"
+          },
+          "durationSeconds": {
+            "title": "Durationseconds",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "incorrectPenalty": {
+            "description": "Points deducted in hundredths.",
+            "title": "Incorrectpenalty",
+            "type": "integer"
+          },
+          "questionCount": {
+            "title": "Questioncount",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "cycleId",
+          "title",
+          "durationSeconds",
+          "correctPoints",
+          "incorrectPenalty",
+          "questionCount"
+        ],
+        "title": "MockSummary",
+        "type": "object"
+      },
       "NodeProgress": {
         "properties": {
           "accuracyPercent": {
@@ -1717,6 +2048,72 @@
           "lastAttemptAt"
         ],
         "title": "ProgressResponse",
+        "type": "object"
+      },
+      "PublishMockRequest": {
+        "properties": {
+          "correctPoints": {
+            "description": "Points in hundredths.",
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Correctpoints",
+            "type": "integer"
+          },
+          "cycleId": {
+            "format": "uuid",
+            "title": "Cycleid",
+            "type": "string"
+          },
+          "durationSeconds": {
+            "maximum": 14400.0,
+            "minimum": 60.0,
+            "title": "Durationseconds",
+            "type": "integer"
+          },
+          "incorrectPenalty": {
+            "description": "Points deducted in hundredths.",
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Incorrectpenalty",
+            "type": "integer"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/MockQuestion"
+            },
+            "maxItems": 100,
+            "minItems": 2,
+            "title": "Questions",
+            "type": "array"
+          },
+          "requestId": {
+            "format": "uuid",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "rightsAttested": {
+            "const": true,
+            "title": "Rightsattested",
+            "type": "boolean"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId",
+          "cycleId",
+          "title",
+          "durationSeconds",
+          "correctPoints",
+          "incorrectPenalty",
+          "rightsAttested",
+          "questions"
+        ],
+        "title": "PublishMockRequest",
         "type": "object"
       },
       "PublishSeriesRequest": {
@@ -3110,6 +3507,75 @@
         ]
       }
     },
+    "/v1/admin/timed-mocks": {
+      "post": {
+        "operationId": "publish_mock_v1_admin_timed_mocks_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishMockRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockSummary"
+                }
+              }
+            },
+            "description": "Idempotent replay"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish Mock",
+        "tags": [
+          "timed mocks"
+        ]
+      }
+    },
     "/v1/comments/{comment_id}": {
       "delete": {
         "operationId": "delete_comment_v1_comments__comment_id__delete",
@@ -3450,6 +3916,78 @@
         "summary": "Syllabus",
         "tags": [
           "exam practice"
+        ]
+      }
+    },
+    "/v1/exam-cycles/{cycle_id}/timed-mocks": {
+      "get": {
+        "operationId": "list_mocks_v1_exam_cycles__cycle_id__timed_mocks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cycle_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Cycle Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Mocks",
+        "tags": [
+          "timed mocks"
         ]
       }
     },
@@ -5521,6 +6059,302 @@
         "summary": "Report Content",
         "tags": [
           "comments and safety"
+        ]
+      }
+    },
+    "/v1/timed-mocks/{mock_id}": {
+      "get": {
+        "operationId": "mock_details_v1_timed_mocks__mock_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mock_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Mock Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mock Details",
+        "tags": [
+          "timed mocks"
+        ]
+      }
+    },
+    "/v1/timed-mocks/{mock_id}/attempt": {
+      "get": {
+        "operationId": "get_mock_attempt_v1_timed_mocks__mock_id__attempt_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mock_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Mock Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockAttemptView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Mock Attempt",
+        "tags": [
+          "timed mocks"
+        ]
+      },
+      "post": {
+        "operationId": "start_mock_v1_timed_mocks__mock_id__attempt_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mock_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Mock Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockAttemptView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Mock",
+        "tags": [
+          "timed mocks"
+        ]
+      }
+    },
+    "/v1/timed-mocks/{mock_id}/attempt/answers/{index}": {
+      "put": {
+        "operationId": "save_answer_v1_timed_mocks__mock_id__attempt_answers__index__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mock_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Mock Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "title": "Index",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockAttemptView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Answer",
+        "tags": [
+          "timed mocks"
+        ]
+      }
+    },
+    "/v1/timed-mocks/{mock_id}/attempt/submit": {
+      "post": {
+        "operationId": "submit_mock_v1_timed_mocks__mock_id__attempt_submit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mock_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Mock Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockAttemptView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Mock",
+        "tags": [
+          "timed mocks"
         ]
       }
     },

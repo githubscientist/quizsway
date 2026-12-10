@@ -303,20 +303,22 @@ interaction checks, report-resolution API, and creator draft/review screens.
   capacity, cost, and store status before expanding the pilot.
 - [ ] Obtain explicit owner go/no-go for production spend and public release.
 
-### M6 — Optional P1/P2 extensions `[ ]`
+### M6 — Optional P1/P2 extensions `[~]`
 
 These are not required for the initial P0 product and remain disabled until
 their review and operational gates pass.
 
-- [ ] Timed mock assessments: immutable mock versions, server-owned deadline,
-  resume, persisted/flagged answers, atomic idempotent submission, verified
-  scoring/negative marking, release policy, and no answer/rank leakage before
-  release. The planned first version will use moderator curation, per-mock
-  duration and scoring, and release results after submission or expiry.
-  Mock attempts must remain separate from individual quiz first attempts.
-  Public quiz questions can already reveal answers through normal practice;
-  a private reviewed question pool is needed before claiming mock answer
-  confidentiality. Untimed practice series are not timed assessments.
+- [~] Timed mock preview: moderator-authored immutable private question
+  snapshots, configurable duration and scoring, server-owned deadline,
+  resume, persisted/flagged answers, atomic idempotent submission, negative
+  marking, and per-attempt release after submission or expiry. Expired
+  attempts are finalized on next access. Mock attempts do not alter
+  individual quiz first attempts. API routes are disabled by default behind
+  `TIMED_MOCKS_ENABLED`; no mock is published automatically.
+  Complete independent editorial review, withdrawal/correction, operational
+  and abuse controls, mobile UX, and release readiness. This is not a
+  proctored exam: users may submit early and share released answers. There is
+  no leaderboard or claim of question secrecy after individual release.
 - [ ] Allowlisted notice monitoring that stages source changes for human
   review; never auto-publish parsed notice facts.
 - [ ] AI-assisted drafting behind feature flags, strict quotas/cost controls,
@@ -360,7 +362,7 @@ every scenario has passed on every target platform.
 | E06 Scheduling | `[ ]` | Test retry, worker crash, and exactly-once visible publication under at-least-once dispatch. |
 | E07 Corrections | `[~]` | Question versions and attempt history exist. Build corrected-key workflow and prove stats/XP treatment preserves audit history. |
 | E08 Safety in exam context | `[~]` | Report/block exist. Add deletion and notification integration, then test in exam feeds and notice paths. |
-| E09 Timed mocks | `Deferred` | P1: server deadline/resume, duplicate submit, negative marking, release gating, and answer privacy. |
+| E09 Timed mocks | `[~]` | Disabled-by-default preview includes deadline/resume, duplicate submit, negative marking and per-attempt release. Independent review, withdrawal, mobile and operational gates remain. |
 | E10 Entitlements/cost | `Deferred` | No paid features enabled. Test purchase/refund/quota/cost controls before any paid feature launch. |
 
 ## Product decisions and explicit non-goals

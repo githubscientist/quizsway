@@ -36,7 +36,8 @@ Exam cycles also link to moderator-curated untimed practice series. A moderator
 can select reviewed, exam-mapped questions in order and publish a series from
 the cycle's series page. No series is published automatically. Questions
 remain individual quiz posts, and their existing first attempts are preserved.
-Timed mocks and a private mock question pool are not implemented.
+An opt-in timed-mock preview lets moderators author separate private question
+snapshots; it is disabled by default and is not a proctored exam system.
 
 The intended deployment remains the blueprint's Next.js web and FastAPI
 modular monolith on separate Cloud Run services, with Cloud SQL PostgreSQL and
@@ -149,6 +150,25 @@ uv run python -m scripts.seed_social_topics
 
 The command only maps known development question versions; it does not review
 or publish content. Re-run it if the pilot is published after topic setup.
+
+Timed mocks require migration `0015_timed_mocks` and
+`TIMED_MOCKS_ENABLED=true` in the API environment, plus an allowlisted
+moderator. Compose reads both settings from the environment or root `.env`.
+The moderator enters original or licensed single-choice questions and attests
+the rights before publication. Each published snapshot is immutable; its
+questions are separate from public quiz posts. A learner gets one attempt per
+mock, with a server-owned deadline, saved answers and flags. Correct answers
+earn the configured points, incorrect answers incur the configured penalty,
+and unanswered questions score zero. Scores and explanations are released
+after submission or expiry; an expired attempt is finalized on its next
+access. Mock attempts do not change individual quiz first attempts.
+The API expresses points and scores as integer hundredths (100 = 1 point).
+
+This is an unproctored local preview: a learner can submit early and share
+released answers. Independent content review, withdrawal/correction, ranking,
+operational controls, mobile support, and production release remain pending.
+No timed mocks are published automatically.
+
 `GET /v1/me/progress` returns private all-time first-attempt counts and
 accuracy, including demo attempts. The quiz records one first attempt per user
 and question version. It restores that result after a refresh; subsequent

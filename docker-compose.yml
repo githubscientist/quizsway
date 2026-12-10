@@ -35,6 +35,8 @@ services:
       DATABASE_URL: postgresql+psycopg://socialquiz:local-only@db:5432/socialquiz
       FIREBASE_PROJECT_ID: demo-social-quiz
       FIREBASE_AUTH_EMULATOR_HOST: auth:9099
+      MODERATOR_FIREBASE_UIDS: ${MODERATOR_FIREBASE_UIDS:-}
+      TIMED_MOCKS_ENABLED: ${TIMED_MOCKS_ENABLED:-false}
     ports:
       - "8000:8000"
     depends_on:

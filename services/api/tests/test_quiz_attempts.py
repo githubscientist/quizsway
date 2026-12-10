@@ -2,14 +2,15 @@ import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from threading import Barrier
+from threading import Barrier, Event
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import inspect, select
+from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api import timed_mocks
 from app.api.feed import optional_firebase_user
 from app.config import settings
 from app.database import get_engine
@@ -35,6 +36,7 @@ from app.models import (
     QuizLike,
     SyllabusNode,
     SyllabusVersion,
+    TimedMockAttempt,
     Topic,
     User,
     UserBlock,
@@ -1432,6 +1434,258 @@ def test_concurrent_practice_series_publish_is_idempotent(syllabus_data, monkeyp
         responses = list(executor.map(lambda _: publish(), range(2)))
     assert sorted(response.status_code for response in responses) == [200, 201]
     assert responses[0].json() == responses[1].json()
+
+
+@pytest.fixture
+def timed_mock_data(syllabus_data, monkeypatch):
+    client, cycles, _, _, _ = syllabus_data
+    monkeypatch.setattr(settings, "timed_mocks_enabled", True)
+    monkeypatch.setattr(settings, "moderator_firebase_uids", "test-user")
+    request = {
+        "requestId": str(uuid.uuid4()), "cycleId": str(cycles[0]),
+        "title": "Original practice mock", "durationSeconds": 60,
+        "correctPoints": 200, "incorrectPenalty": 50, "rightsAttested": True,
+        "questions": [
+            {
+                "stem": "Original question one?", "correctOptionId": "a",
+                "explanation": "First explanation.",
+                "options": [{"id": "a", "text": "Yes"}, {"id": "b", "text": "No"}],
+            },
+            {
+                "stem": "Original question two?", "correctOptionId": "b",
+                "explanation": "Second explanation.",
+                "options": [{"id": "a", "text": "Up"}, {"id": "b", "text": "Down"}],
+            },
+        ],
+    }
+    return client, cycles, request
+
+
+def test_timed_mock_publishing_privacy_and_feature_gate(timed_mock_data, monkeypatch):
+    client, cycles, request = timed_mock_data
+    monkeypatch.setattr(settings, "timed_mocks_enabled", False)
+    assert client.post("/v1/admin/timed-mocks", json=request).status_code == 404
+    assert client.get(f"/v1/exam-cycles/{cycles[0]}/timed-mocks").status_code == 404
+    assert client.post(f"/v1/timed-mocks/{request['requestId']}/attempt").status_code == 404
+    monkeypatch.setattr(settings, "timed_mocks_enabled", True)
+    monkeypatch.setattr(settings, "moderator_firebase_uids", "")
+    assert client.post("/v1/admin/timed-mocks", json=request).status_code == 403
+    monkeypatch.setattr(settings, "moderator_firebase_uids", "test-user")
+    assert client.post("/v1/admin/timed-mocks", json={
+        **request, "rightsAttested": False,
+    }).status_code == 422
+    bad_question = {**request["questions"][0], "stem": "          x"}
+    assert client.post("/v1/admin/timed-mocks", json={
+        **request, "questions": [bad_question, request["questions"][1]],
+    }).status_code == 422
+    assert client.post("/v1/admin/timed-mocks", json={
+        **request, "cycleId": str(cycles[2]),
+    }).status_code == 404
+    created = client.post("/v1/admin/timed-mocks", json=request)
+    assert created.status_code == 201
+    assert created.headers["cache-control"] == "private, no-store"
+    assert "correctOptionId" not in created.text and "explanation" not in created.text
+    replay = client.post("/v1/admin/timed-mocks", json=request)
+    assert replay.status_code == 200 and replay.json() == created.json()
+    assert client.post("/v1/admin/timed-mocks", json={
+        **request, "correctPoints": 500,
+    }).status_code == 409
+    listing = client.get(f"/v1/exam-cycles/{cycles[0]}/timed-mocks")
+    assert listing.json()["items"] == [created.json()]
+    assert "correctOptionId" not in listing.text and "explanation" not in listing.text
+    assert client.get(f"/v1/timed-mocks/{request['requestId']}").json() == created.json()
+
+
+def test_timed_mock_resume_scoring_expiry_and_isolation(timed_mock_data, monkeypatch):
+    client, _, request = timed_mock_data
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    monkeypatch.setattr(timed_mocks, "now_utc", lambda: now)
+    assert client.post("/v1/admin/timed-mocks", json=request).status_code == 201
+    path = f"/v1/timed-mocks/{request['requestId']}/attempt"
+    started = client.post(path)
+    assert started.status_code == 200
+    data = started.json()
+    assert data["status"] == "IN_PROGRESS" and data["revision"] == 0
+    assert "correctOptionId" not in started.text and "explanation" not in started.text
+    assert "score" not in data
+    assert client.post(path).json() == data
+    assert client.put(f"{path}/answers/0", json={
+        "revision": 0, "optionId": "invalid", "flagged": False,
+    }).status_code == 422
+    assert client.put(f"{path}/answers/0", json={
+        "revision": 0, "flagged": False,
+    }).status_code == 422
+    saved = client.put(f"{path}/answers/0", json={
+        "revision": 0, "optionId": "a", "flagged": True,
+    }).json()
+    assert saved["revision"] == 1
+    assert saved["questions"][0]["selectedOptionId"] == "a"
+    assert saved["questions"][0]["flagged"] is True
+    assert client.put(f"{path}/answers/1", json={
+        "revision": 0, "optionId": "a", "flagged": False,
+    }).status_code == 409
+    assert client.get(path).json() == saved
+    cleared = client.put(f"{path}/answers/0", json={
+        "revision": 1, "optionId": None, "flagged": False,
+    }).json()
+    assert "selectedOptionId" not in cleared["questions"][0]
+    assert cleared["questions"][0]["flagged"] is False
+    saved = client.put(f"{path}/answers/0", json={
+        "revision": 2, "optionId": "a", "flagged": True,
+    }).json()
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "another-mock-user"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    assert client.get(path).status_code == 404
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "test-user"}
+    saved = client.put(f"{path}/answers/1", json={
+        "revision": 3, "optionId": "a", "flagged": False,
+    }).json()
+    assert saved["revision"] == 4
+    submitted = client.post(f"{path}/submit").json()
+    assert submitted["status"] == "SUBMITTED"
+    assert submitted["score"] == 150 and submitted["maximumScore"] == 400
+    assert submitted["questions"][0]["correctOptionId"] == "a"
+    assert submitted["questions"][1]["explanation"] == "Second explanation."
+    assert client.post(f"{path}/submit").json() == submitted
+    assert client.get("/v1/me/progress").json()["firstAttempts"] == 0
+    with Session(get_engine(settings.database_url)) as session:
+        assert session.scalar(select(TimedMockAttempt)).score == 150
+
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "another-mock-user"}
+    other = client.post(path).json()
+    assert other["status"] == "IN_PROGRESS"
+    monkeypatch.setattr(timed_mocks, "now_utc", lambda: now + timedelta(seconds=60))
+    expired = client.put(f"{path}/answers/0", json={
+        "revision": 0, "optionId": "a", "flagged": True,
+    }).json()
+    assert expired["status"] == "SUBMITTED" and expired["score"] == 0
+    assert "selectedOptionId" not in expired["questions"][0]
+    assert expired["submittedAt"] == other["deadlineAt"]
+
+
+def test_concurrent_mock_start_has_one_attempt(timed_mock_data):
+    client, _, request = timed_mock_data
+    assert client.post("/v1/admin/timed-mocks", json=request).status_code == 201
+    path = f"/v1/timed-mocks/{request['requestId']}/attempt"
+    barrier = Barrier(2)
+
+    def start():
+        barrier.wait()
+        return client.post(path)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(lambda _: start(), range(2)))
+    assert [result.status_code for result in results] == [200, 200]
+    assert results[0].json()["startedAt"] == results[1].json()["startedAt"]
+    with Session(get_engine(settings.database_url)) as session:
+        assert len(session.scalars(select(TimedMockAttempt)).all()) == 1
+
+
+def test_blocked_moderator_mock_is_not_accessible(timed_mock_data):
+    client, _, request = timed_mock_data
+    assert client.post("/v1/admin/timed-mocks", json=request).status_code == 201
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "mock-learner"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    path = f"/v1/timed-mocks/{request['requestId']}/attempt"
+    assert client.post(path).status_code == 200
+    with Session(get_engine(settings.database_url)) as session:
+        moderator = session.scalar(select(User).where(User.firebase_uid == "test-user"))
+        learner = session.scalar(select(User).where(User.firebase_uid == "mock-learner"))
+        session.add(UserBlock(blocker_id=learner.id, blocked_user_id=moderator.id))
+        session.commit()
+    assert client.get(path).status_code == 403
+    assert client.post(path).status_code == 403
+    assert client.put(f"{path}/answers/0", json={
+        "revision": 0, "optionId": "a", "flagged": False,
+    }).status_code == 403
+    assert client.post(f"{path}/submit").status_code == 403
+
+
+def test_concurrent_mock_saves_do_not_overwrite_each_other(timed_mock_data):
+    client, _, request = timed_mock_data
+    assert client.post("/v1/admin/timed-mocks", json=request).status_code == 201
+    path = f"/v1/timed-mocks/{request['requestId']}/attempt"
+    assert client.post(path).status_code == 200
+    barrier = Barrier(2)
+
+    def save(index):
+        barrier.wait()
+        return client.put(f"{path}/answers/{index}", json={
+            "revision": 0, "optionId": "a", "flagged": False,
+        })
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(save, [0, 1]))
+    assert sorted(result.status_code for result in results) == [200, 409]
+    latest = client.get(path).json()
+    assert latest["revision"] == 1
+    assert sum("selectedOptionId" in item for item in latest["questions"]) == 1
+
+
+def test_mock_save_and_submit_are_serialized(timed_mock_data):
+    client, _, request = timed_mock_data
+    assert client.post("/v1/admin/timed-mocks", json=request).status_code == 201
+    path = f"/v1/timed-mocks/{request['requestId']}/attempt"
+    assert client.post(path).status_code == 200
+    barrier = Barrier(2)
+
+    def mutate(save):
+        barrier.wait()
+        if save:
+            return client.put(f"{path}/answers/0", json={
+                "revision": 0, "optionId": "a", "flagged": False,
+            })
+        return client.post(f"{path}/submit")
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(mutate, [True, False]))
+    assert [result.status_code for result in results] == [200, 200]
+    final = client.get(path).json()
+    selected = final["questions"][0].get("selectedOptionId")
+    assert (selected, final["score"]) in {(None, 0), ("a", 200)}
+    assert client.post(f"{path}/submit").json()["score"] == final["score"]
+
+
+def test_mock_rechecks_deadline_after_waiting_for_lock(timed_mock_data, monkeypatch):
+    client, _, request = timed_mock_data
+    clock = [datetime(2026, 1, 1, tzinfo=timezone.utc)]
+    monkeypatch.setattr(timed_mocks, "now_utc", lambda: clock[0])
+    assert client.post("/v1/admin/timed-mocks", json=request).status_code == 201
+    path = f"/v1/timed-mocks/{request['requestId']}/attempt"
+    assert client.post(path).status_code == 200
+    engine = get_engine(settings.database_url)
+    waiting = Event()
+    with Session(engine) as session:
+        if engine.dialect.name == "sqlite":
+            session.execute(text("BEGIN IMMEDIATE"))
+            original = timed_mocks.lock_transaction
+
+            def signal_then_lock(target):
+                waiting.set()
+                original(target)
+
+            monkeypatch.setattr(timed_mocks, "lock_transaction", signal_then_lock)
+        else:
+            session.scalar(select(TimedMockAttempt).with_for_update())
+            original_attempt = timed_mocks.locked_attempt
+
+            def signal_then_get_attempt(target, mock_id, user_id):
+                waiting.set()
+                return original_attempt(target, mock_id, user_id)
+
+            monkeypatch.setattr(timed_mocks, "locked_attempt", signal_then_get_attempt)
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            result = executor.submit(client.put, f"{path}/answers/0", json={
+                "revision": 0, "optionId": "a", "flagged": False,
+            })
+            assert waiting.wait(timeout=5)
+            clock[0] += timedelta(seconds=60)
+            session.commit()
+            response = result.result(timeout=10)
+    assert response.status_code == 200
+    assert response.json()["status"] == "SUBMITTED"
+    assert response.json()["score"] == 0
+    assert "selectedOptionId" not in response.json()["questions"][0]
 
 
 def test_following_feed_intersects_exam_and_attempt_filters(syllabus_data):

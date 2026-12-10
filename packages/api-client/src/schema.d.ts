@@ -174,6 +174,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/timed-mocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish Mock */
+        post: operations["publish_mock_v1_admin_timed_mocks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/comments/{comment_id}": {
         parameters: {
             query?: never;
@@ -269,6 +286,23 @@ export interface paths {
         };
         /** Syllabus */
         get: operations["syllabus_v1_exam_cycles__cycle_id__syllabus_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/exam-cycles/{cycle_id}/timed-mocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Mocks */
+        get: operations["list_mocks_v1_exam_cycles__cycle_id__timed_mocks_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -759,6 +793,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/timed-mocks/{mock_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Mock Details */
+        get: operations["mock_details_v1_timed_mocks__mock_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/timed-mocks/{mock_id}/attempt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Mock Attempt */
+        get: operations["get_mock_attempt_v1_timed_mocks__mock_id__attempt_get"];
+        put?: never;
+        /** Start Mock */
+        post: operations["start_mock_v1_timed_mocks__mock_id__attempt_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/timed-mocks/{mock_id}/attempt/answers/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save Answer */
+        put: operations["save_answer_v1_timed_mocks__mock_id__attempt_answers__index__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/timed-mocks/{mock_id}/attempt/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit Mock */
+        post: operations["submit_mock_v1_timed_mocks__mock_id__attempt_submit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/topics": {
         parameters: {
             query?: never;
@@ -951,6 +1054,15 @@ export interface components {
              * Format: date-time
              */
             verifiedAt: string;
+        };
+        /** AnswerUpdate */
+        AnswerUpdate: {
+            /** Flagged */
+            flagged: boolean;
+            /** Optionid */
+            optionId: string | null;
+            /** Revision */
+            revision: number;
         };
         /** AttemptResponse */
         AttemptResponse: {
@@ -1375,6 +1487,119 @@ export interface components {
             /** Liked */
             liked: boolean;
         };
+        /** MockAttemptView */
+        MockAttemptView: {
+            /**
+             * Deadlineat
+             * Format: date-time
+             */
+            deadlineAt: string;
+            /**
+             * Maximumscore
+             * @description Maximum score in hundredths.
+             */
+            maximumScore?: number | null;
+            mock: components["schemas"]["MockSummary"];
+            /** Questions */
+            questions: components["schemas"]["MockQuestionView"][];
+            /** Revision */
+            revision: number;
+            /**
+             * Score
+             * @description Score in hundredths.
+             */
+            score?: number | null;
+            /**
+             * Servertime
+             * Format: date-time
+             */
+            serverTime: string;
+            /**
+             * Startedat
+             * Format: date-time
+             */
+            startedAt: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "IN_PROGRESS" | "SUBMITTED";
+            /** Submittedat */
+            submittedAt?: string | null;
+        };
+        /** MockOption */
+        MockOption: {
+            /** Id */
+            id: string;
+            /** Text */
+            text: string;
+        };
+        /** MockPage */
+        MockPage: {
+            /** Items */
+            items: components["schemas"]["MockSummary"][];
+            /** Nextcursor */
+            nextCursor: string | null;
+        };
+        /** MockQuestion */
+        MockQuestion: {
+            /** Correctoptionid */
+            correctOptionId: string;
+            /** Explanation */
+            explanation: string;
+            /** Options */
+            options: components["schemas"]["MockOption"][];
+            /** Stem */
+            stem: string;
+        };
+        /** MockQuestionView */
+        MockQuestionView: {
+            /** Correct */
+            correct?: boolean | null;
+            /** Correctoptionid */
+            correctOptionId?: string | null;
+            /** Explanation */
+            explanation?: string | null;
+            /** Flagged */
+            flagged: boolean;
+            /** Index */
+            index: number;
+            /** Options */
+            options: components["schemas"]["MockOption"][];
+            /** Selectedoptionid */
+            selectedOptionId?: string | null;
+            /** Stem */
+            stem: string;
+        };
+        /** MockSummary */
+        MockSummary: {
+            /**
+             * Correctpoints
+             * @description Points in hundredths.
+             */
+            correctPoints: number;
+            /**
+             * Cycleid
+             * Format: uuid
+             */
+            cycleId: string;
+            /** Durationseconds */
+            durationSeconds: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Incorrectpenalty
+             * @description Points deducted in hundredths.
+             */
+            incorrectPenalty: number;
+            /** Questioncount */
+            questionCount: number;
+            /** Title */
+            title: string;
+        };
         /** NodeProgress */
         NodeProgress: {
             /** Accuracypercent */
@@ -1426,6 +1651,40 @@ export interface components {
             firstAttempts: number;
             /** Lastattemptat */
             lastAttemptAt: string | null;
+        };
+        /** PublishMockRequest */
+        PublishMockRequest: {
+            /**
+             * Correctpoints
+             * @description Points in hundredths.
+             */
+            correctPoints: number;
+            /**
+             * Cycleid
+             * Format: uuid
+             */
+            cycleId: string;
+            /** Durationseconds */
+            durationSeconds: number;
+            /**
+             * Incorrectpenalty
+             * @description Points deducted in hundredths.
+             */
+            incorrectPenalty: number;
+            /** Questions */
+            questions: components["schemas"]["MockQuestion"][];
+            /**
+             * Requestid
+             * Format: uuid
+             */
+            requestId: string;
+            /**
+             * Rightsattested
+             * @constant
+             */
+            rightsAttested: true;
+            /** Title */
+            title: string;
         };
         /** PublishSeriesRequest */
         PublishSeriesRequest: {
@@ -2068,6 +2327,50 @@ export interface operations {
             };
         };
     };
+    publish_mock_v1_admin_timed_mocks_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishMockRequest"];
+            };
+        };
+        responses: {
+            /** @description Idempotent replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MockSummary"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MockSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     delete_comment_v1_comments__comment_id__delete: {
         parameters: {
             query?: never;
@@ -2270,6 +2573,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SyllabusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_mocks_v1_exam_cycles__cycle_id__timed_mocks_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                cycle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MockPage"];
                 };
             };
             /** @description Validation Error */
@@ -3386,6 +3723,174 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReportReceipt"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mock_details_v1_timed_mocks__mock_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mock_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MockSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_mock_attempt_v1_timed_mocks__mock_id__attempt_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                mock_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MockAttemptView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_mock_v1_timed_mocks__mock_id__attempt_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                mock_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MockAttemptView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_answer_v1_timed_mocks__mock_id__attempt_answers__index__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                mock_id: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MockAttemptView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_mock_v1_timed_mocks__mock_id__attempt_submit_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                mock_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MockAttemptView"];
                 };
             };
             /** @description Validation Error */
