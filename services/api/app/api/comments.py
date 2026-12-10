@@ -1,3 +1,5 @@
+import hashlib
+import json
 from datetime import datetime, timedelta, timezone
 from math import ceil
 from typing import Literal, Optional
@@ -35,6 +37,7 @@ REPORT_WINDOW = timedelta(hours=1)
 class CommentCreate(BaseModel):
     body: str = Field(min_length=1, max_length=1000)
     parentId: Optional[int] = None
+    idempotencyKey: Optional[UUID] = None
 
 
 class CommentEditRequest(BaseModel):
@@ -234,10 +237,14 @@ def list_comments(
 
 @router.post(
     "/quizzes/{quiz_id}/comments", response_model=CommentResponse, status_code=201,
-    responses={429: {
-        "description": "Comment creation limit reached",
-        "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds"}},
-    }},
+    responses={
+        200: {"model": CommentResponse, "description": "Existing comment returned on retry"},
+        409: {"description": "Idempotency key already used for a different or unavailable comment"},
+        429: {
+            "description": "Comment creation limit reached",
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds"}},
+        },
+    },
 )
 def create_comment(
     quiz_id: UUID,
@@ -253,6 +260,30 @@ def create_comment(
         user = active_user(session, firebase_user)
         require_comment_access(session, user.id, quiz_id)
         require_guidelines_accepted(user)
+        lock_active_user(session, user.id)
+        request_hash = None
+        if request.idempotencyKey is not None:
+            encoded = json.dumps(
+                [str(request.idempotencyKey), str(quiz_id), request.parentId, body],
+                ensure_ascii=False, separators=(",", ":"),
+            ).encode("utf-8")
+            request_hash = hashlib.sha256(encoded).hexdigest()
+            existing = session.scalar(select(QuizComment).where(
+                QuizComment.author_id == user.id,
+                QuizComment.idempotency_key == request.idempotencyKey,
+            ))
+            if existing is not None:
+                if existing.request_hash != request_hash or existing.status != "VISIBLE":
+                    raise HTTPException(
+                        status_code=409, detail="idempotency key already used",
+                        headers={"Cache-Control": "private, no-store"},
+                    )
+                if request.parentId is not None:
+                    parent = session.get(QuizComment, request.parentId)
+                    if parent is not None:
+                        ensure_users_not_blocked(session, user.id, parent.author_id)
+                response.status_code = 200
+                return comment_response(existing)
         if request.parentId is not None:
             parent = session.get(QuizComment, request.parentId)
             if (
@@ -262,13 +293,14 @@ def create_comment(
             if parent.parent_id is not None:
                 raise HTTPException(status_code=422, detail="replies cannot have replies")
             ensure_users_not_blocked(session, user.id, parent.author_id)
-        lock_active_user(session, user.id)
         now = rate_limit_time(session)
         enforce_creation_limit(session, user.id, "comments", now)
         comment = QuizComment(
             quiz_id=quiz_id,
             author_id=user.id,
             parent_id=request.parentId,
+            idempotency_key=request.idempotencyKey,
+            request_hash=request_hash,
             body=body,
             status="VISIBLE",
             created_at=now,
@@ -326,6 +358,7 @@ def delete_comment(
         require_comment_access(session, user.id, comment.quiz_id)
         comment.body = ""
         comment.status = "DELETED"
+        comment.request_hash = None
         comment.updated_at = datetime.now(timezone.utc)
         session.commit()
     return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
@@ -503,6 +536,7 @@ def moderate_remove_comment(
             raise HTTPException(status_code=404, detail="comment not found")
         if comment.status == "VISIBLE":
             comment.status = "REMOVED"
+            comment.request_hash = None
             comment.removal_reason = reason
             comment.removed_by_id = moderator.id
             comment.updated_at = datetime.now(timezone.utc)

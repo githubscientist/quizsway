@@ -437,6 +437,18 @@
             "title": "Body",
             "type": "string"
           },
+          "idempotencyKey": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotencykey"
+          },
           "parentId": {
             "anyOf": [
               {
@@ -5817,6 +5829,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentResponse"
+                }
+              }
+            },
+            "description": "Existing comment returned on retry"
+          },
           "201": {
             "content": {
               "application/json": {
@@ -5826,6 +5848,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "Idempotency key already used for a different or unavailable comment"
           },
           "422": {
             "content": {

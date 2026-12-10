@@ -354,9 +354,8 @@ def test_comment_reports_blocks_and_moderation(quiz_client, monkeypatch):
     }).status_code == 200
     assert client.post("/v1/me/community-guidelines/accept").status_code == 204
     assert client.get("/v1/admin/reports").status_code == 403
-    first = client.post(f"/v1/quizzes/{quiz_id}/comments", json={
-        "body": "First learner comment.",
-    }).json()
+    first_payload = {"body": "First learner comment.", "idempotencyKey": str(uuid.uuid4())}
+    first = client.post(f"/v1/quizzes/{quiz_id}/comments", json=first_payload).json()
 
     app.dependency_overrides[require_firebase_user] = lambda: {"uid": "other-user"}
     assert client.post("/v1/me/bootstrap").status_code == 200
@@ -418,7 +417,11 @@ def test_comment_reports_blocks_and_moderation(quiz_client, monkeypatch):
         assert session.query(ContentReport).count() == 1
         report_record = session.query(ContentReport).one()
         assert report_record.target_snapshot == "First learner comment."
-        assert session.get(QuizComment, first["id"]).status == "REMOVED"
+        removed = session.get(QuizComment, first["id"])
+        assert removed.status == "REMOVED"
+        assert removed.request_hash is None
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "test-user"}
+    assert client.post(f"/v1/quizzes/{quiz_id}/comments", json=first_payload).status_code == 409
 
 
 def test_comment_creation_limit_counts_deleted_comments_and_expires(quiz_client, monkeypatch):
@@ -444,6 +447,110 @@ def test_comment_creation_limit_counts_deleted_comments_and_expires(quiz_client,
             comment.created_at = datetime.now(timezone.utc) - timedelta(minutes=11)
         session.commit()
     assert client.post(path, json={"body": "After expiry"}).status_code == 201
+
+
+def test_comment_retries_are_safe_at_limit_and_after_edit_or_deletion(quiz_client, monkeypatch):
+    client, quiz_id, version_id = quiz_client
+    monkeypatch.setattr(comments, "COMMENT_LIMIT", 2)
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json={
+        "questionVersionId": str(version_id), "optionId": "a",
+        "idempotencyKey": "comment-retry-attempt",
+    }).status_code == 200
+    assert client.post("/v1/me/community-guidelines/accept").status_code == 204
+    path = f"/v1/quizzes/{quiz_id}/comments"
+    parent = client.post(path, json={"body": "Parent"}).json()
+    payload = {
+        "body": "  A reply  ", "parentId": parent["id"], "idempotencyKey": str(uuid.uuid4()),
+    }
+    original = client.post(path, json=payload)
+    assert original.status_code == 201
+    replay = client.post(path, json={**payload, "body": "A reply"})
+    assert replay.status_code == 200
+    assert replay.json() == original.json()
+    assert replay.headers["cache-control"] == "private, no-store"
+    conflict = client.post(path, json={**payload, "body": "Different"})
+    assert conflict.status_code == 409
+    assert conflict.headers["cache-control"] == "private, no-store"
+    assert client.post(path, json={**payload, "parentId": None}).status_code == 409
+    assert client.post(path, json={"body": "Another"}).status_code == 429
+    comment_id = original.json()["id"]
+    assert client.patch(f"/v1/comments/{comment_id}", json={"body": "Updated"}).status_code == 200
+    assert client.post(path, json=payload).json()["body"] == "Updated"
+    assert client.delete(f"/v1/comments/{comment_id}").status_code == 204
+    assert client.post(path, json=payload).status_code == 409
+    with Session(get_engine(settings.database_url)) as session:
+        assert session.get(QuizComment, comment_id).request_hash is None
+        assert session.query(QuizComment).count() == 2
+
+
+def test_comment_key_is_bound_to_quiz_and_author(quiz_client):
+    client, quiz_id, version_id = quiz_client
+    other_quiz_id = uuid.uuid4()
+    with Session(get_engine(settings.database_url)) as session:
+        session.add(Quiz(
+            id=other_quiz_id, lifecycle="PUBLISHED", visibility="PUBLIC",
+            question_version_id=version_id,
+        ))
+        session.commit()
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json={
+        "questionVersionId": str(version_id), "optionId": "a",
+        "idempotencyKey": "comment-key-quiz",
+    }).status_code == 200
+    assert client.post("/v1/me/community-guidelines/accept").status_code == 204
+    payload = {"body": "Shared key", "idempotencyKey": str(uuid.uuid4())}
+    assert client.post(f"/v1/quizzes/{quiz_id}/comments", json=payload).status_code == 201
+    assert client.post(f"/v1/quizzes/{other_quiz_id}/comments", json=payload).status_code == 409
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "another-author"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json={
+        "questionVersionId": str(version_id), "optionId": "a",
+        "idempotencyKey": "other-comment-key",
+    }).status_code == 200
+    assert client.post("/v1/me/community-guidelines/accept").status_code == 204
+    assert client.post(f"/v1/quizzes/{quiz_id}/comments", json=payload).status_code == 201
+
+
+def test_concurrent_comment_retries_create_one_comment(quiz_client, monkeypatch):
+    client, quiz_id, version_id = quiz_client
+    monkeypatch.setattr(comments, "COMMENT_LIMIT", 1)
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json={
+        "questionVersionId": str(version_id), "optionId": "a",
+        "idempotencyKey": "comment-concurrent-retry",
+    }).status_code == 200
+    assert client.post("/v1/me/community-guidelines/accept").status_code == 204
+    payload = {"body": "Only once", "idempotencyKey": str(uuid.uuid4())}
+    barrier = Barrier(2)
+
+    def submit():
+        barrier.wait()
+        return client.post(f"/v1/quizzes/{quiz_id}/comments", json=payload)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = list(executor.map(lambda _: submit(), range(2)))
+    assert sorted(response.status_code for response in responses) == [200, 201]
+    assert responses[0].json() == responses[1].json()
+    with Session(get_engine(settings.database_url)) as session:
+        assert session.query(QuizComment).count() == 1
+
+
+def test_comment_retry_does_not_bypass_parent_author_block(quiz_client):
+    client, quiz_id, version_id = quiz_client
+    for uid in ("test-user", "reply-author"):
+        app.dependency_overrides[require_firebase_user] = lambda uid=uid: {"uid": uid}
+        if uid == "reply-author":
+            assert client.post("/v1/me/bootstrap").status_code == 200
+        assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json={
+            "questionVersionId": str(version_id), "optionId": "a",
+            "idempotencyKey": f"block-retry-{uid}",
+        }).status_code == 200
+        assert client.post("/v1/me/community-guidelines/accept").status_code == 204
+        if uid == "test-user":
+            parent = client.post(f"/v1/quizzes/{quiz_id}/comments", json={"body": "Parent"}).json()
+    payload = {"body": "Reply", "parentId": parent["id"], "idempotencyKey": str(uuid.uuid4())}
+    path = f"/v1/quizzes/{quiz_id}/comments"
+    assert client.post(path, json=payload).status_code == 201
+    assert client.put(f"/v1/users/{parent['authorId']}/block").status_code == 204
+    assert client.post(path, json=payload).status_code == 403
 
 
 def test_report_limit_preserves_retries_and_is_per_user(quiz_client, monkeypatch):

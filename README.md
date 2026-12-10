@@ -38,8 +38,15 @@ reports to 10 per account in a rolling hour. Existing-report retries do not
 consume the report allowance. Limit responses include HTTP 429 and
 `Retry-After`; the web discussion shows the error. These preliminary
 account-based limits do not protect comment edits, other writes, or against
-multiple accounts. Comment creation is not idempotent: if its response is
-lost, check the discussion before retrying to avoid duplicate posts.
+multiple accounts. Comment creation accepts an optional UUID `idempotencyKey`:
+the same account and request return the existing visible comment with HTTP 200
+without using another quota slot; changed requests and removed comments return
+409. The API retains a request fingerprint until the comment is deleted or
+removed. Legacy requests without a key remain non-idempotent. The web app
+stores only the retry key and a fingerprint in the tab's session storage. If
+a response is lost, retry the same text and reply target in that tab, including
+after a reload. Check the discussion before discarding a pending retry or
+closing the tab; its retry information is not kept across browser sessions.
 
 Exam cycles also link to moderator-curated untimed practice series. A moderator
 can select reviewed, exam-mapped questions in order and publish a series from

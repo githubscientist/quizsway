@@ -243,6 +243,7 @@ class QuizComment(Base):
         ),
         Index("ix_quiz_comments_quiz_id_id", "quiz_id", "id"),
         Index("ix_quiz_comments_author_id_id", "author_id", "id"),
+        Index("uq_quiz_comments_author_request", "author_id", "idempotency_key", unique=True),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -255,6 +256,8 @@ class QuizComment(Base):
     parent_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("quiz_comments.id", ondelete="SET NULL")
     )
+    idempotency_key: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True))
+    request_hash: Mapped[Optional[str]] = mapped_column(String(64))
     body: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="VISIBLE")
     removal_reason: Mapped[Optional[str]] = mapped_column(String(240))

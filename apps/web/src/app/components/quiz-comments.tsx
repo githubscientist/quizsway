@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useFirebaseAuth } from "../providers/firebase-auth";
+import { prepareCommentRetry } from "./comment-retry";
 
 type QuizComment = {
   id: number;
@@ -68,6 +69,8 @@ export function QuizComments({
   const [busyAction, setBusyAction] = useState("");
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
+  const [canDiscardPending, setCanDiscardPending] = useState(false);
+  const postingComment = useRef(false);
 
   useEffect(() => setCount(commentCount), [commentCount]);
 
@@ -200,28 +203,64 @@ export function QuizComments({
 
   async function submitComment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!user || !API_BASE_URL || !acceptedGuidelines) return;
+    if (!user || !currentUserId || !API_BASE_URL || !acceptedGuidelines || postingComment.current) {
+      return;
+    }
+    postingComment.current = true;
     setBusyAction("comment");
     setActionError("");
     setNotice("");
     try {
+      const body = draft.trim();
+      const parentId = replyTo?.id ?? null;
+      const storageKey = `quizsway:pending-comment:${currentUserId}:${quizId}`;
+      if (sessionStorage.getItem(storageKey) !== null) setCanDiscardPending(true);
+      const key = await prepareCommentRetry(sessionStorage, storageKey, quizId, parentId, body);
+      setCanDiscardPending(true);
       const response = await fetch(`${API_BASE_URL}/quizzes/${quizId}/comments`, {
         method: "POST",
         headers: await authHeaders(true),
         body: JSON.stringify({
-          body: draft,
-          ...(replyTo ? { parentId: replyTo.id } : {}),
+          body,
+          ...(parentId !== null ? { parentId } : {}),
+          idempotencyKey: key,
         }),
       });
       if (!response.ok) throw new Error(await responseError(response, "Could not post your comment."));
+      sessionStorage.removeItem(storageKey);
+      setCanDiscardPending(false);
       setDraft("");
       setReplyTo(null);
-      setCount((value) => value + 1);
       setCommentsRefresh((value) => value + 1);
+      setNotice(response.status === 200 ? "Your comment was already posted." : "Comment posted.");
+      try {
+        const countResponse = await fetch(`${API_BASE_URL}/quizzes/${quizId}/comments/count`, {
+          cache: "no-store",
+        });
+        if (!countResponse.ok) throw new Error("Could not refresh the comment count.");
+        const data = (await countResponse.json()) as { count: number };
+        setCount(data.count);
+      } catch {
+        setActionError("Your comment was saved, but the comment count could not be refreshed.");
+      }
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : "Could not post your comment.");
+      const message = error instanceof Error ? error.message : "Could not post your comment.";
+      setActionError(`${message} If the response was lost, retry the same text in this tab.`);
     } finally {
+      postingComment.current = false;
       setBusyAction("");
+    }
+  }
+
+  function discardCommentRetry() {
+    try {
+      sessionStorage.removeItem(`quizsway:pending-comment:${currentUserId}:${quizId}`);
+      setCanDiscardPending(false);
+      setActionError("");
+      setNotice("The pending retry was discarded. Check the discussion before posting again.");
+      setCommentsRefresh((value) => value + 1);
+    } catch {
+      setActionError("Could not discard the saved comment retry.");
     }
   }
 
@@ -433,7 +472,8 @@ export function QuizComments({
               {replyTo ? (
                 <p className="discussion-hint">
                   Replying to {replyTo.authorLabel}.{" "}
-                  <button type="button" onClick={() => setReplyTo(null)}>Cancel reply</button>
+                  <button type="button" disabled={Boolean(busyAction)}
+                    onClick={() => setReplyTo(null)}>Cancel reply</button>
                 </p>
               ) : null}
               <label htmlFor={`comment-${quizId}`}>Your comment</label>
@@ -442,6 +482,7 @@ export function QuizComments({
                 value={draft}
                 maxLength={1000}
                 required
+                disabled={Boolean(busyAction)}
                 onChange={(event) => setDraft(event.target.value)}
                 placeholder="Share a helpful explanation or question…"
               />
@@ -494,7 +535,7 @@ export function QuizComments({
                 )}
                 <div className="comment-tools">
                   {comment.status === "VISIBLE" && !comment.parentId ? (
-                    <button type="button" onClick={() => {
+                    <button type="button" disabled={Boolean(busyAction)} onClick={() => {
                       setReplyTo(comment);
                       setDraft("");
                     }}>Reply</button>
@@ -548,6 +589,11 @@ export function QuizComments({
         </>
       ) : null}
       {actionError ? <p className="auth-error" role="alert">{actionError}</p> : null}
+      {canDiscardPending ? (
+        <button type="button" disabled={Boolean(busyAction)} onClick={discardCommentRetry}>
+          Discard pending comment retry
+        </button>
+      ) : null}
       {notice ? <p className="discussion-hint" role="status">{notice}</p> : null}
     </section>
   );

@@ -1113,6 +1113,8 @@ export interface components {
         CommentCreate: {
             /** Body */
             body: string;
+            /** Idempotencykey */
+            idempotencyKey?: string | null;
             /** Parentid */
             parentId?: number | null;
         };
@@ -3584,6 +3586,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Existing comment returned on retry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentResponse"];
+                };
+            };
             /** @description Successful Response */
             201: {
                 headers: {
@@ -3592,6 +3603,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CommentResponse"];
                 };
+            };
+            /** @description Idempotency key already used for a different or unavailable comment */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

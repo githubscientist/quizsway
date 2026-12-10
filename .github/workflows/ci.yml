@@ -40,5 +40,6 @@ jobs:
       - run: git diff --exit-code -- packages/api-client/src/schema.d.ts
       - run: npm run lint
       - run: npm run typecheck
+      - run: node --test apps/web/tests/*.test.mjs
       - run: npm run build --workspace @social-quiz/web
 

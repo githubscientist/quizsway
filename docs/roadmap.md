@@ -65,6 +65,9 @@ configure a production cloud deployment.
   author edit/delete, reporting, blocking, and moderator queue API exist.
 - [x] Preliminary per-account rolling limits for comment and report creation,
   including retryable report receipts and concurrency checks on PostgreSQL.
+- [x] Optional account-scoped comment creation keys prevent duplicate posts on
+  retries. Web retries survive a reload in the same tab without storing the
+  comment text; legacy unkeyed clients and closed tabs cannot retry safely.
 - [x] API regression coverage and web/API checks were run for these slices.
 
 ### Important current limits
@@ -221,8 +224,8 @@ interaction checks, report-resolution API, and creator draft/review screens.
   actions, and non-moderator failure evidence remain.
 - [~] Comment creation is capped at 10 per 10 minutes and new reports at 10
   per hour, per account. Limits are serialized via the database and return a
-  user-visible 429 and `Retry-After`; report retries preserve their receipt.
-  Add idempotent comment creation, controls for comment edits and other writes,
+  user-visible 429 and `Retry-After`; report and keyed comment retries avoid
+  another quota charge. Add controls for comment edits and other writes,
   coordinated multi-account abuse defenses, monitoring, and policy review.
 - [x] Add a first editorial slice: private single-choice drafts, creator
   submission with rights attestation/source details, moderator approval or
@@ -352,7 +355,7 @@ every scenario has passed on every target platform.
 | A03 Grading and restore | `[~]` | Server grading, first-attempt persistence, reload restore, explanations, and filters exist. Verify correct/wrong fixtures and a second device/session. |
 | A04 Idempotency | `[~]` | Idempotent first-attempt handling and focused regression tests exist. Reconfirm concurrent PostgreSQL duplicates, network retry, changed payload conflict, and no duplicate counters/XP. |
 | A05 Likes/saves/follows/blocks | `[~]` | Likes, bookmarks, topic, exam, and creator follows, plus blocks exist. Verify repeat/undo counts and every prohibited blocked interaction. |
-| A06 Comments | `[~]` | Attempt gate, replies, reports, edits/deletes, and blocking exist. Verify stable pagination, hidden/deleted body privacy, reports, and cross-exam behavior. |
+| A06 Comments | `[~]` | Attempt gate, replies, reports, edits/deletes, blocking, and keyed creation retries exist. Verify stable pagination, hidden/deleted body privacy, reports, and cross-exam behavior. |
 | A07 Creator review | `[~]` | Private single-choice drafts, input validation, source/rights attestation, moderator approval/rejection, review notes, and immutable approved versions exist. Add scheduling, published corrections/withdrawal, broader templates/imports, and full editorial history. |
 | A08 Dashboard | `[~]` | Basic first-attempt counts/accuracy exist. Add fixture-verified streak/XP/timezone/zero-attempt semantics; revision behavior remains deferred. |
 | A09 Sharing | `[~]` | Stable web share URLs, answer-safe Open Graph metadata, exact-quiz practice links, and private-draft hiding exist. Add native app/deep links and crawler-level preview verification. |
