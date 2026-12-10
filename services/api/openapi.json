@@ -625,6 +625,22 @@
             ],
             "title": "Difficulty"
           },
+          "examNodeIds": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Examnodeids"
+          },
           "explanation": {
             "maxLength": 3000,
             "minLength": 1,
@@ -690,6 +706,22 @@
             "minLength": 10,
             "title": "Stem",
             "type": "string"
+          },
+          "topicIds": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topicids"
           }
         },
         "required": [
@@ -724,6 +756,13 @@
               }
             ],
             "title": "Difficulty"
+          },
+          "examMappings": {
+            "items": {
+              "$ref": "#/components/schemas/DraftExamMapping"
+            },
+            "title": "Exammappings",
+            "type": "array"
           },
           "explanation": {
             "anyOf": [
@@ -828,6 +867,13 @@
             ],
             "title": "Submittedat"
           },
+          "topics": {
+            "items": {
+              "$ref": "#/components/schemas/DraftTopic"
+            },
+            "title": "Topics",
+            "type": "array"
+          },
           "versionId": {
             "format": "uuid",
             "title": "Versionid",
@@ -849,7 +895,9 @@
           "rightsStatement",
           "submittedAt",
           "reviewedAt",
-          "reviewNotes"
+          "reviewNotes",
+          "topics",
+          "examMappings"
         ],
         "title": "CreatorDraftResponse",
         "type": "object"
@@ -1266,6 +1314,56 @@
         "title": "CycleResponse",
         "type": "object"
       },
+      "DraftExamMapping": {
+        "properties": {
+          "cycleId": {
+            "format": "uuid",
+            "title": "Cycleid",
+            "type": "string"
+          },
+          "cycleTitle": {
+            "title": "Cycletitle",
+            "type": "string"
+          },
+          "nodeId": {
+            "format": "uuid",
+            "title": "Nodeid",
+            "type": "string"
+          },
+          "nodeTitle": {
+            "title": "Nodetitle",
+            "type": "string"
+          },
+          "reviewState": {
+            "title": "Reviewstate",
+            "type": "string"
+          },
+          "selectable": {
+            "title": "Selectable",
+            "type": "boolean"
+          },
+          "syllabusVersion": {
+            "title": "Syllabusversion",
+            "type": "integer"
+          },
+          "trackTitle": {
+            "title": "Tracktitle",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nodeId",
+          "nodeTitle",
+          "cycleId",
+          "cycleTitle",
+          "trackTitle",
+          "syllabusVersion",
+          "selectable",
+          "reviewState"
+        ],
+        "title": "DraftExamMapping",
+        "type": "object"
+      },
       "DraftOption": {
         "properties": {
           "id": {
@@ -1300,6 +1398,30 @@
           "rightsAttested"
         ],
         "title": "DraftSubmissionRequest",
+        "type": "object"
+      },
+      "DraftTopic": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "active"
+        ],
+        "title": "DraftTopic",
         "type": "object"
       },
       "ExamDashboard": {
@@ -2395,6 +2517,22 @@
       },
       "ReviewRequest": {
         "properties": {
+          "approvedNodeIds": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approvednodeids"
+          },
           "reviewNote": {
             "anyOf": [
               {
@@ -2443,6 +2581,13 @@
               }
             ],
             "title": "Difficulty"
+          },
+          "examMappings": {
+            "items": {
+              "$ref": "#/components/schemas/DraftExamMapping"
+            },
+            "title": "Exammappings",
+            "type": "array"
           },
           "explanation": {
             "anyOf": [
@@ -2547,6 +2692,13 @@
             ],
             "title": "Submittedat"
           },
+          "topics": {
+            "items": {
+              "$ref": "#/components/schemas/DraftTopic"
+            },
+            "title": "Topics",
+            "type": "array"
+          },
           "versionId": {
             "format": "uuid",
             "title": "Versionid",
@@ -2569,6 +2721,8 @@
           "submittedAt",
           "reviewedAt",
           "reviewNotes",
+          "topics",
+          "examMappings",
           "creatorId",
           "creatorLabel"
         ],

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { SiteHeader } from "../components/site-header";
 import { useFirebaseAuth } from "../providers/firebase-auth";
+import { CategoryPicker, type DraftExamMapping, type DraftTopic } from "./category-picker";
 
 type Option = { id: string; text: string };
 type CreatorDraft = {
@@ -22,6 +23,8 @@ type CreatorDraft = {
   submittedAt: string | null;
   reviewedAt: string | null;
   reviewNotes: string | null;
+  topics: DraftTopic[];
+  examMappings: DraftExamMapping[];
 };
 type DraftForm = {
   stem: string;
@@ -33,6 +36,8 @@ type DraftForm = {
   sourceTitle: string;
   sourceUrl: string;
   rightsStatement: string;
+  topics: DraftTopic[];
+  examMappings: DraftExamMapping[];
 };
 type DraftPayload = {
   stem: string;
@@ -44,6 +49,8 @@ type DraftPayload = {
   sourceTitle: string | null;
   sourceUrl: string | null;
   rightsStatement: string | null;
+  topicIds: string[];
+  examNodeIds: string[];
 };
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL;
@@ -58,6 +65,8 @@ const EMPTY_FORM: DraftForm = {
   sourceTitle: "",
   sourceUrl: "",
   rightsStatement: "",
+  topics: [],
+  examMappings: [],
 };
 
 function formFromDraft(draft: CreatorDraft): DraftForm {
@@ -74,6 +83,8 @@ function formFromDraft(draft: CreatorDraft): DraftForm {
     sourceTitle: draft.sourceTitle ?? "",
     sourceUrl: draft.sourceUrl ?? "",
     rightsStatement: draft.rightsStatement ?? "",
+    topics: draft.topics,
+    examMappings: draft.examMappings,
   };
 }
 
@@ -187,6 +198,8 @@ export function CreatorStudio() {
       sourceTitle: form.sourceTitle.trim() || null,
       sourceUrl: form.sourceUrl.trim() || null,
       rightsStatement: form.rightsStatement.trim() || null,
+      topicIds: form.topics.map((topic) => topic.id),
+      examNodeIds: form.examMappings.map((mapping) => mapping.nodeId),
     };
   }
 
@@ -408,6 +421,11 @@ export function CreatorStudio() {
                   value={form.rightsStatement}
                   onChange={(event) => setForm({ ...form, rightsStatement: event.target.value })}
                 />
+                <CategoryPicker topics={form.topics} examMappings={form.examMappings}
+                  onTopicsChange={(topics) => setForm((previous) => ({ ...previous, topics }))}
+                  onExamMappingsChange={(examMappings) => setForm((previous) => ({
+                    ...previous, examMappings,
+                  }))} />
                 <label className="creator-attestation">
                   <input
                     type="checkbox"

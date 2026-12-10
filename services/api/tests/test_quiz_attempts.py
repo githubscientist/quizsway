@@ -1642,6 +1642,171 @@ def syllabus_data(exam_data, quiz_client):
         return client, cycle_ids, root.id, [node.id for node in nodes], first_quiz_id
 
 
+def test_creator_categories_require_review_and_preserve_legacy_updates(syllabus_data, monkeypatch):
+    client, cycles, root, nodes, _ = syllabus_data
+    with Session(get_engine(settings.database_url)) as session:
+        topic = Topic(slug="creator-category", name="Creator category", active=True)
+        inactive = Topic(slug="inactive-category", name="Inactive", active=False)
+        session.add_all([topic, inactive])
+        session.flush()
+        topic_id, inactive_id = str(topic.id), str(inactive.id)
+        reviewer = session.scalar(select(User).where(User.firebase_uid == "test-user"))
+        now = datetime.now(timezone.utc)
+        hidden_version = SyllabusVersion(
+            id=uuid.uuid4(), cycle_id=cycles[2], version_number=1, scope="Hidden",
+            is_complete=False, is_current=True, review_state="APPROVED",
+            source_url="https://example.org/syllabus", source_sha256="b" * 64,
+            verified_at=now, reviewed_by=reviewer.id, reviewed_at=now,
+        )
+        session.add(hidden_version)
+        session.flush()
+        hidden_node = SyllabusNode(
+            id=uuid.uuid4(), version_id=hidden_version.id, code="hidden",
+            title="Hidden", position=0,
+        )
+        session.add(hidden_node)
+        hidden_id = str(hidden_node.id)
+        session.commit()
+
+    payload = {
+        **CREATOR_DRAFT, "topicIds": [topic_id],
+        "examNodeIds": [str(nodes[0]), str(nodes[1])],
+    }
+    for changes in (
+        {"topicIds": [inactive_id]}, {"topicIds": [topic_id, topic_id]},
+        {"topicIds": [str(uuid.uuid4()) for _ in range(11)]},
+        {"examNodeIds": [str(root)]}, {"examNodeIds": [str(uuid.uuid4())]},
+        {"examNodeIds": [hidden_id]},
+        {"examNodeIds": [str(nodes[0]), str(nodes[0])]},
+    ):
+        assert client.post("/v1/me/creator-drafts", json={**payload, **changes}).status_code == 422
+    created = client.post("/v1/me/creator-drafts", json=payload)
+    assert created.status_code == 201
+    draft = created.json()
+    quiz_id, version_id = draft["quizId"], draft["versionId"]
+    assert [topic["id"] for topic in draft["topics"]] == [topic_id]
+    assert {mapping["nodeId"] for mapping in draft["examMappings"]} == {
+        str(nodes[0]), str(nodes[1])
+    }
+    assert all(mapping["reviewState"] == "DRAFT" for mapping in draft["examMappings"])
+    updated = client.put(f"/v1/me/creator-drafts/{quiz_id}", json=CREATOR_DRAFT)
+    assert updated.status_code == 200
+    assert updated.json()["topics"] == draft["topics"]
+    assert updated.json()["examMappings"] == draft["examMappings"]
+    assert client.get(f"/v1/feed?quizId={quiz_id}").json()["items"] == []
+    assert client.post(
+        f"/v1/me/creator-drafts/{quiz_id}/submit", json={"rightsAttested": True}
+    ).status_code == 200
+
+    monkeypatch.setattr(settings, "moderator_firebase_uids", "test-user")
+    assert client.post(
+        f"/v1/admin/creator-submissions/{version_id}/approve", json={"approvedNodeIds": []}
+    ).status_code == 403
+    monkeypatch.setattr(settings, "moderator_firebase_uids", "moderator-user")
+    assert client.get("/v1/admin/creator-submissions").status_code == 403
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "moderator-user"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    queued = client.get("/v1/admin/creator-submissions").json()[0]
+    assert queued["topics"][0]["id"] == topic_id
+    assert len(queued["examMappings"]) == 2
+    approve = f"/v1/admin/creator-submissions/{version_id}/approve"
+    assert client.post(approve, json={}).status_code == 422
+    assert client.post(approve, json={"approvedNodeIds": [str(nodes[2])]}).status_code == 422
+    assert client.post(
+        approve, json={"approvedNodeIds": [str(nodes[0]), str(nodes[0])]}
+    ).status_code == 422
+    result = client.post(approve, json={"approvedNodeIds": [str(nodes[0])]})
+    assert result.status_code == 200
+    with Session(get_engine(settings.database_url)) as session:
+        mappings = session.scalars(select(QuestionExamMap).where(
+            QuestionExamMap.question_version_id == uuid.UUID(version_id)
+        )).all()
+        states = {mapping.node_id: mapping for mapping in mappings}
+        assert states[nodes[0]].review_state == "APPROVED"
+        assert states[nodes[0]].reviewed_by is not None
+        assert states[nodes[0]].reviewed_at is not None
+        assert states[nodes[1]].review_state == "DRAFT"
+        assert states[nodes[1]].reviewed_by is None
+    public = client.get(f"/v1/feed?quizId={quiz_id}").json()["items"][0]
+    assert [item["name"] for item in public["topics"]] == ["Creator category"]
+    assert {item["cycleId"] for item in public["exams"]} == {str(cycles[0])}
+    for node, expected in ((nodes[0], True), (nodes[1], False)):
+        feed = client.get("/v1/feed", params={"examCycleId": str(cycles[0]), "nodeId": str(node)})
+        assert (quiz_id in {item["quiz"]["id"] for item in feed.json()["items"]}) is expected
+
+
+def test_creator_category_revision_preserves_history_and_allows_clear(syllabus_data, monkeypatch):
+    client, cycles, _, nodes, _ = syllabus_data
+    with Session(get_engine(settings.database_url)) as session:
+        topic = Topic(slug="revision-category", name="Revision category", active=True)
+        session.add(topic)
+        session.flush()
+        topic_id = str(topic.id)
+        session.commit()
+    created = client.post("/v1/me/creator-drafts", json={
+        **CREATOR_DRAFT, "topicIds": [topic_id], "examNodeIds": [str(nodes[0])],
+    }).json()
+    quiz_id, old_version = created["quizId"], created["versionId"]
+    assert client.post(
+        f"/v1/me/creator-drafts/{quiz_id}/submit", json={"rightsAttested": True}
+    ).status_code == 200
+    monkeypatch.setattr(settings, "moderator_firebase_uids", "moderator-user")
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "moderator-user"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    assert client.post(
+        f"/v1/admin/creator-submissions/{old_version}/reject",
+        json={"reviewNote": "Please revise the explanation."},
+    ).status_code == 200
+    with Session(get_engine(settings.database_url)) as session:
+        version = session.scalar(select(SyllabusVersion).where(
+            SyllabusVersion.cycle_id == cycles[0], SyllabusVersion.is_current.is_(True)
+        ))
+        version.is_current = False
+        session.commit()
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "test-user"}
+    revised = client.post(f"/v1/me/creator-drafts/{quiz_id}/revise", json=CREATOR_DRAFT)
+    assert revised.status_code == 200
+    assert revised.json()["topics"][0]["id"] == topic_id
+    assert revised.json()["examMappings"][0]["nodeId"] == str(nodes[0])
+    assert revised.json()["examMappings"][0]["selectable"] is False
+    with Session(get_engine(settings.database_url)) as session:
+        assert session.scalar(select(QuestionExamMap).where(
+            QuestionExamMap.question_version_id == uuid.UUID(old_version)
+        )).node_id == nodes[0]
+    cleared = client.put(f"/v1/me/creator-drafts/{quiz_id}", json={
+        **CREATOR_DRAFT, "topicIds": [], "examNodeIds": [],
+    })
+    assert cleared.status_code == 200
+    assert cleared.json()["topics"] == []
+    assert cleared.json()["examMappings"] == []
+
+
+def test_creator_approval_rechecks_stale_exam_proposals(syllabus_data, monkeypatch):
+    client, cycles, _, nodes, _ = syllabus_data
+    created = client.post("/v1/me/creator-drafts", json={
+        **CREATOR_DRAFT, "examNodeIds": [str(nodes[0])],
+    }).json()
+    assert client.post(
+        f"/v1/me/creator-drafts/{created['quizId']}/submit", json={"rightsAttested": True}
+    ).status_code == 200
+    with Session(get_engine(settings.database_url)) as session:
+        version = session.scalar(select(SyllabusVersion).where(
+            SyllabusVersion.cycle_id == cycles[0], SyllabusVersion.is_current.is_(True)
+        ))
+        version.is_current = False
+        session.commit()
+    monkeypatch.setattr(settings, "moderator_firebase_uids", "moderator-user")
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "moderator-user"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    queue = client.get("/v1/admin/creator-submissions").json()
+    assert queue[0]["examMappings"][0]["selectable"] is False
+    approve = f"/v1/admin/creator-submissions/{created['versionId']}/approve"
+    assert client.post(approve, json={"approvedNodeIds": [str(nodes[0])]}).status_code == 409
+    assert client.get(f"/v1/quizzes/{created['quizId']}").status_code == 404
+    assert client.post(approve, json={"approvedNodeIds": []}).status_code == 200
+    assert client.get(f"/v1/feed?quizId={created['quizId']}").json()["items"][0]["exams"] == []
+
+
 def test_syllabus_feed_filters_deduplicates_and_hides_drafts(syllabus_data):
     client, cycles, root_id, nodes, _ = syllabus_data
     result = client.get(f"/v1/exam-cycles/{cycles[0]}/syllabus")

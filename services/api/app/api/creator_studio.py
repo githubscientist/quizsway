@@ -7,20 +7,29 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import delete, select
-from sqlalchemy.orm import Session
+from sqlalchemy import delete, exists, select
+from sqlalchemy.orm import Session, aliased
 
 from app.api.comments import moderator_user
+from app.api.exams import public_cycle_conditions, public_track_conditions
 from app.api.quizzes import active_user
 from app.config import settings
 from app.database import get_engine
 from app.firebase_auth import require_firebase_user
 from app.models import (
+    ExamAuthority,
+    ExamCycle,
+    ExamTrack,
     Question,
     QuestionAnswerKey,
+    QuestionExamMap,
     QuestionReference,
+    QuestionTopic,
     QuestionVersion,
     Quiz,
+    SyllabusNode,
+    SyllabusVersion,
+    Topic,
     User,
 )
 
@@ -50,6 +59,8 @@ class CreatorDraftRequest(BaseModel):
     sourceTitle: Optional[str] = Field(default=None, max_length=300)
     sourceUrl: Optional[str] = Field(default=None, max_length=2048)
     rightsStatement: Optional[str] = Field(default=None, max_length=1000)
+    topicIds: Optional[list[UUID]] = Field(default=None, max_length=10)
+    examNodeIds: Optional[list[UUID]] = Field(default=None, max_length=10)
 
     @field_validator("stem", "explanation")
     @classmethod
@@ -94,6 +105,9 @@ class CreatorDraftRequest(BaseModel):
             raise ValueError("correct option must match one of the option IDs")
         if bool(self.sourceTitle) != bool(self.sourceUrl):
             raise ValueError("source title and URL must be supplied together")
+        for ids in (self.topicIds, self.examNodeIds):
+            if ids is not None and len(ids) != len(set(ids)):
+                raise ValueError("category selections must be unique")
         return self
 
 
@@ -103,6 +117,7 @@ class DraftSubmissionRequest(BaseModel):
 
 class ReviewRequest(BaseModel):
     reviewNote: Optional[str] = Field(default=None, max_length=1000)
+    approvedNodeIds: Optional[list[UUID]] = Field(default=None, max_length=10)
 
     @field_validator("reviewNote")
     @classmethod
@@ -110,6 +125,13 @@ class ReviewRequest(BaseModel):
         if value is None:
             return None
         return value.strip() or None
+
+    @field_validator("approvedNodeIds")
+    @classmethod
+    def unique_approved_nodes(cls, value: Optional[list[UUID]]) -> Optional[list[UUID]]:
+        if value is not None and len(value) != len(set(value)):
+            raise ValueError("approved exam topics must be unique")
+        return value
 
 
 class RejectionRequest(BaseModel):
@@ -122,6 +144,23 @@ class RejectionRequest(BaseModel):
         if len(cleaned) < 5:
             raise ValueError("rejection reason must contain at least five characters")
         return cleaned
+
+
+class DraftTopic(BaseModel):
+    id: UUID
+    name: str
+    active: bool
+
+
+class DraftExamMapping(BaseModel):
+    nodeId: UUID
+    nodeTitle: str
+    cycleId: UUID
+    cycleTitle: str
+    trackTitle: str
+    syllabusVersion: int
+    selectable: bool
+    reviewState: str
 
 
 class CreatorDraftResponse(BaseModel):
@@ -140,6 +179,8 @@ class CreatorDraftResponse(BaseModel):
     submittedAt: Optional[datetime]
     reviewedAt: Optional[datetime]
     reviewNotes: Optional[str]
+    topics: list[DraftTopic]
+    examMappings: list[DraftExamMapping]
 
 
 class ReviewSubmissionResponse(CreatorDraftResponse):
@@ -149,7 +190,7 @@ class ReviewSubmissionResponse(CreatorDraftResponse):
 
 def content_hash(request: CreatorDraftRequest) -> str:
     encoded = json.dumps(
-        request.model_dump(mode="json"),
+        request.model_dump(mode="json", exclude={"topicIds", "examNodeIds"}),
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
@@ -190,6 +231,61 @@ def replace_reference(
     add_reference(session, version_id, request)
 
 
+def selectable_exam_nodes(session: Session, node_ids: list[UUID]) -> set[UUID]:
+    if not node_ids:
+        return set()
+    child = aliased(SyllabusNode)
+    return set(session.scalars(
+        select(SyllabusNode.id)
+        .join(SyllabusVersion, SyllabusVersion.id == SyllabusNode.version_id)
+        .join(ExamCycle, ExamCycle.id == SyllabusVersion.cycle_id)
+        .join(ExamTrack, ExamTrack.id == ExamCycle.track_id)
+        .join(ExamAuthority, ExamAuthority.id == ExamTrack.authority_id)
+        .where(
+            SyllabusNode.id.in_(node_ids),
+            SyllabusVersion.is_current.is_(True),
+            SyllabusVersion.review_state == "APPROVED",
+            *public_track_conditions(),
+            *public_cycle_conditions(),
+            ~exists(select(child.id).where(
+                child.version_id == SyllabusNode.version_id,
+                child.parent_id == SyllabusNode.id,
+            )),
+        )
+    ).all())
+
+
+def replace_categories(
+    session: Session, version_id: UUID,
+    topic_ids: Optional[list[UUID]], node_ids: Optional[list[UUID]],
+) -> None:
+    if topic_ids is not None:
+        active = set(session.scalars(
+            select(Topic.id).where(Topic.id.in_(topic_ids), Topic.active.is_(True))
+        ).all())
+        if active != set(topic_ids):
+            raise HTTPException(status_code=422, detail="one or more social topics are unavailable")
+        session.execute(
+            delete(QuestionTopic).where(QuestionTopic.question_version_id == version_id)
+        )
+        session.add_all([
+            QuestionTopic(question_version_id=version_id, topic_id=topic_id)
+            for topic_id in topic_ids
+        ])
+    if node_ids is not None:
+        if selectable_exam_nodes(session, node_ids) != set(node_ids):
+            raise HTTPException(
+                status_code=422, detail="one or more exam topics are unavailable or not leaves"
+            )
+        session.execute(
+            delete(QuestionExamMap).where(QuestionExamMap.question_version_id == version_id)
+        )
+        session.add_all([
+            QuestionExamMap(question_version_id=version_id, node_id=node_id, review_state="DRAFT")
+            for node_id in node_ids
+        ])
+
+
 def creator_quiz(
     session: Session, user: User, quiz_id: UUID, *, lock: bool = False
 ) -> Quiz:
@@ -212,6 +308,21 @@ def draft_response(
         .order_by(QuestionReference.id)
         .limit(1)
     )
+    topics = session.scalars(
+        select(Topic).join(QuestionTopic, QuestionTopic.topic_id == Topic.id)
+        .where(QuestionTopic.question_version_id == version.id)
+        .order_by(Topic.name, Topic.id)
+    ).all()
+    mappings = session.execute(
+        select(QuestionExamMap, SyllabusNode, SyllabusVersion, ExamCycle, ExamTrack)
+        .join(SyllabusNode, SyllabusNode.id == QuestionExamMap.node_id)
+        .join(SyllabusVersion, SyllabusVersion.id == SyllabusNode.version_id)
+        .join(ExamCycle, ExamCycle.id == SyllabusVersion.cycle_id)
+        .join(ExamTrack, ExamTrack.id == ExamCycle.track_id)
+        .where(QuestionExamMap.question_version_id == version.id)
+        .order_by(ExamTrack.title, ExamCycle.title, SyllabusNode.title, SyllabusNode.id)
+    ).all()
+    selectable = selectable_exam_nodes(session, [node.id for _, node, *_ in mappings])
     return CreatorDraftResponse(
         quizId=quiz.id,
         versionId=version.id,
@@ -230,6 +341,15 @@ def draft_response(
         submittedAt=version.submitted_at,
         reviewedAt=version.reviewed_at,
         reviewNotes=version.review_notes,
+        topics=[DraftTopic(id=topic.id, name=topic.name, active=topic.active) for topic in topics],
+        examMappings=[
+            DraftExamMapping(
+                nodeId=node.id, nodeTitle=node.title, cycleId=cycle.id, cycleTitle=cycle.title,
+                trackTitle=track.title, syllabusVersion=syllabus.version_number,
+                selectable=node.id in selectable, reviewState=mapping.review_state,
+            )
+            for mapping, node, syllabus, cycle, track in mappings
+        ],
     )
 
 
@@ -264,6 +384,7 @@ def create_version(
         )
     )
     add_reference(session, version.id, request)
+    replace_categories(session, version.id, request.topicIds, request.examNodeIds)
     return version
 
 
@@ -338,6 +459,7 @@ def update_creator_draft(
         else:
             answer_key.answer_data = {"option_ids": [request.correctOptionId]}
         replace_reference(session, version.id, request)
+        replace_categories(session, version.id, request.topicIds, request.examNodeIds)
         session.commit()
         return draft_response(session, quiz, version)
 
@@ -399,6 +521,24 @@ def revise_rejected_draft(
             version_number=previous.version_number + 1,
             supersedes_id=previous.id,
         )
+        if request.topicIds is None:
+            previous_topics = session.scalars(select(QuestionTopic.topic_id).where(
+                QuestionTopic.question_version_id == previous.id
+            )).all()
+            session.add_all([
+                QuestionTopic(question_version_id=version.id, topic_id=topic_id)
+                for topic_id in previous_topics
+            ])
+        if request.examNodeIds is None:
+            previous_nodes = session.scalars(select(QuestionExamMap.node_id).where(
+                QuestionExamMap.question_version_id == previous.id
+            )).all()
+            session.add_all([
+                QuestionExamMap(
+                    question_version_id=version.id, node_id=node_id, review_state="DRAFT"
+                )
+                for node_id in previous_nodes
+            ])
         quiz.question_version_id = version.id
         quiz.lifecycle = "DRAFT"
         quiz.visibility = "PRIVATE"
@@ -472,7 +612,27 @@ def approve_creator_submission(
         version, quiz = submitted_version(session, version_id)
         if quiz.author_id == reviewer.id:
             raise HTTPException(status_code=403, detail="cannot review your own submission")
+        mappings = session.scalars(select(QuestionExamMap).where(
+            QuestionExamMap.question_version_id == version.id
+        )).all()
+        proposed = {mapping.node_id for mapping in mappings}
+        if proposed and request.approvedNodeIds is None:
+            raise HTTPException(
+                status_code=422, detail="choose approved exam topics, or explicitly select none"
+            )
+        approved = set(request.approvedNodeIds or [])
+        if not approved.issubset(proposed):
+            raise HTTPException(status_code=422, detail="approved exam topics must be proposed")
+        if selectable_exam_nodes(session, list(approved)) != approved:
+            raise HTTPException(
+                status_code=409, detail="an approved exam topic is no longer available"
+            )
         reviewed_at = datetime.now(timezone.utc)
+        for mapping in mappings:
+            if mapping.node_id in approved:
+                mapping.review_state = "APPROVED"
+                mapping.reviewed_by = reviewer.id
+                mapping.reviewed_at = reviewed_at
         version.status = "APPROVED"
         version.reviewed_by = reviewer.id
         version.reviewed_at = reviewed_at

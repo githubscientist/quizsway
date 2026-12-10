@@ -56,6 +56,9 @@ configure a production cloud deployment.
   mappings; exam/topic-filtered feed and a private topic progress dashboard.
 - [x] Social topic discovery/follows, dedicated topic feeds, and topic/exam
   labels on quiz cards. Exam pages link directly to filtered practice.
+- [x] Creator drafts can select social topics and propose reviewed syllabus
+  leaves. Moderators explicitly approve exam mappings, which are rechecked
+  against the current public syllabus before publication.
 - [x] Per-quiz-post likes and private bookmarks/Saved list.
 - [x] Pseudonymous public creator profiles and idempotent creator follows;
   Following includes quizzes from followed creators, topics, and public
@@ -80,8 +83,8 @@ configure a production cloud deployment.
   syllabus coverage or the blueprint's proposed pilot bank.
 - [~] Creator drafts and moderator approval/rejection now work for single
   questions. Scheduling, withdrawal, published corrections, and batch imports
-  remain unimplemented. Creator draft editing does not yet assign social topics
-  or exam mappings.
+  remain unimplemented. Topic and exam selections depend on available reviewed
+  catalogue data; no new content is automatically published.
 - [~] Reporting/blocking has API and learner UI support, and a moderator report
   queue can resolve reports/remove comments. Audit history, assignment,
   appeals, broader moderation actions, and staffed operations remain.
@@ -236,6 +239,9 @@ interaction checks, report-resolution API, and creator draft/review screens.
   submission with rights attestation/source details, moderator approval or
   reasoned rejection, immutable approved versions, and separately versioned
   revisions after rejection.
+- [x] Allow social-topic selection and explicitly reviewed exam-topic proposals
+  in creator drafts. API tests cover private drafts, rejected revisions,
+  explicit approval subsets, stale syllabuses, and public feed visibility.
 - [ ] Extend the editorial studio with additional question templates,
   scheduling, published corrections, withdrawal, complete change history, and
   staged CSV/JSON imports. Approval and rejection are currently the only
@@ -361,7 +367,7 @@ every scenario has passed on every target platform.
 | A04 Idempotency | `[~]` | Idempotent first-attempt handling and focused regression tests exist. Reconfirm concurrent PostgreSQL duplicates, network retry, changed payload conflict, and no duplicate counters/XP. |
 | A05 Likes/saves/follows/blocks | `[~]` | Likes, bookmarks, topic, exam, and creator follows, plus blocks exist. Verify repeat/undo counts and every prohibited blocked interaction. |
 | A06 Comments | `[~]` | Attempt gate, replies, reports, edits/deletes, blocking, keyed creation retries, and opt-in edit revisions exist. Migrate legacy clients and verify stable pagination, hidden/deleted body privacy, reports, and cross-exam behavior. |
-| A07 Creator review | `[~]` | Private single-choice drafts, input validation, source/rights attestation, moderator approval/rejection, review notes, and immutable approved versions exist. Add scheduling, published corrections/withdrawal, broader templates/imports, and full editorial history. |
+| A07 Creator review | `[~]` | Private single-choice drafts, topic selection, reviewed exam proposals, source/rights attestation, approval/rejection, and immutable approved versions exist. Add scheduling, published corrections/withdrawal, broader templates/imports, and full editorial history. |
 | A08 Dashboard | `[~]` | Basic first-attempt counts/accuracy exist. Add fixture-verified streak/XP/timezone/zero-attempt semantics; revision behavior remains deferred. |
 | A09 Sharing | `[~]` | Stable web share URLs, answer-safe Open Graph metadata, exact-quiz practice links, and private-draft hiding exist. Add native app/deep links and crawler-level preview verification. |
 | A10 Safety/deletion | `[~]` | Report/block, moderator API, and initial report-review UI exist. Add audit history, authorization evidence, export/deletion, revocation, retention, and completion evidence. |

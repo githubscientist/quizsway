@@ -137,11 +137,14 @@ Quiz cards and discussion authors link to pseudonymous public creator profiles.
 Signed-in learners can follow or unfollow creators. Profiles expose only a
 pseudonymous label and public quiz/follower counts, not Firebase identifiers or
 email addresses. Signed-in creators can write private single-choice drafts,
-provide source and rights information, and submit them for editorial review.
+provide source and rights information, select social topics, propose reviewed
+exam-syllabus leaf topics, and submit them for editorial review.
 Only allowlisted moderators can approve or reject a submission; approval makes
-the quiz public, while rejection preserves the review note and lets the creator
-start a separately versioned revision. Approved versions cannot be edited
-through the creator API. Scheduling, withdrawal, and published-content
+the quiz and its social topics public. Exam mappings are published only when
+explicitly selected by the moderator and still valid in a current public
+syllabus. Rejection preserves the review note and proposed categories for a
+separately versioned revision. Approved versions cannot be edited through the
+creator API. Scheduling, withdrawal, and published-content
 corrections are not implemented.
 
 Public quizzes have stable `/quizzes/<id>` share pages. Previews and Open Graph

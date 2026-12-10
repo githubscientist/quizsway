@@ -1168,6 +1168,8 @@ export interface components {
             correctOptionId: string;
             /** Difficulty */
             difficulty?: ("BEGINNER" | "INTERMEDIATE" | "ADVANCED") | null;
+            /** Examnodeids */
+            examNodeIds?: string[] | null;
             /** Explanation */
             explanation: string;
             /**
@@ -1186,6 +1188,8 @@ export interface components {
             sourceUrl?: string | null;
             /** Stem */
             stem: string;
+            /** Topicids */
+            topicIds?: string[] | null;
         };
         /** CreatorDraftResponse */
         CreatorDraftResponse: {
@@ -1193,6 +1197,8 @@ export interface components {
             correctOptionId: string | null;
             /** Difficulty */
             difficulty: string | null;
+            /** Exammappings */
+            examMappings: components["schemas"]["DraftExamMapping"][];
             /** Explanation */
             explanation: string | null;
             /** Language */
@@ -1220,6 +1226,8 @@ export interface components {
             stem: string;
             /** Submittedat */
             submittedAt: string | null;
+            /** Topics */
+            topics: components["schemas"]["DraftTopic"][];
             /**
              * Versionid
              * Format: uuid
@@ -1366,6 +1374,31 @@ export interface components {
              */
             verifiedAt: string;
         };
+        /** DraftExamMapping */
+        DraftExamMapping: {
+            /**
+             * Cycleid
+             * Format: uuid
+             */
+            cycleId: string;
+            /** Cycletitle */
+            cycleTitle: string;
+            /**
+             * Nodeid
+             * Format: uuid
+             */
+            nodeId: string;
+            /** Nodetitle */
+            nodeTitle: string;
+            /** Reviewstate */
+            reviewState: string;
+            /** Selectable */
+            selectable: boolean;
+            /** Syllabusversion */
+            syllabusVersion: number;
+            /** Tracktitle */
+            trackTitle: string;
+        };
         /** DraftOption */
         DraftOption: {
             /** Id */
@@ -1377,6 +1410,18 @@ export interface components {
         DraftSubmissionRequest: {
             /** Rightsattested */
             rightsAttested: boolean;
+        };
+        /** DraftTopic */
+        DraftTopic: {
+            /** Active */
+            active: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** ExamDashboard */
         ExamDashboard: {
@@ -1791,6 +1836,8 @@ export interface components {
         };
         /** ReviewRequest */
         ReviewRequest: {
+            /** Approvednodeids */
+            approvedNodeIds?: string[] | null;
             /** Reviewnote */
             reviewNote?: string | null;
         };
@@ -1807,6 +1854,8 @@ export interface components {
             creatorLabel: string;
             /** Difficulty */
             difficulty: string | null;
+            /** Exammappings */
+            examMappings: components["schemas"]["DraftExamMapping"][];
             /** Explanation */
             explanation: string | null;
             /** Language */
@@ -1834,6 +1883,8 @@ export interface components {
             stem: string;
             /** Submittedat */
             submittedAt: string | null;
+            /** Topics */
+            topics: components["schemas"]["DraftTopic"][];
             /**
              * Versionid
              * Format: uuid

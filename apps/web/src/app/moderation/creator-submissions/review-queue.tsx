@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SiteHeader } from "../../components/site-header";
 import { useFirebaseAuth } from "../../providers/firebase-auth";
+import type { DraftExamMapping, DraftTopic } from "../../create/category-picker";
 
 type ReviewSubmission = {
   quizId: string;
@@ -23,6 +24,8 @@ type ReviewSubmission = {
   reviewNotes: string | null;
   creatorId: string;
   creatorLabel: string;
+  topics: DraftTopic[];
+  examMappings: DraftExamMapping[];
 };
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL;
@@ -53,6 +56,7 @@ export function CreatorReviewQueue() {
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [approvedNodes, setApprovedNodes] = useState<Record<string, string[]>>({});
   const currentUser = useRef<string | null>(null);
   currentUser.current = user?.uid ?? null;
 
@@ -80,6 +84,7 @@ export function CreatorReviewQueue() {
     const controller = new AbortController();
     setSubmissions(null);
     setError("");
+    setApprovedNodes({});
     if (!user) return () => controller.abort();
     async function load() {
       try {
@@ -114,7 +119,10 @@ export function CreatorReviewQueue() {
             Authorization: `Bearer ${await user.getIdToken()}`,
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ reviewNote: note || null }),
+          body: JSON.stringify({
+            reviewNote: note || null,
+            ...(action === "approve" ? { approvedNodeIds: approvedNodes[submission.versionId] ?? [] } : {}),
+          }),
         },
       );
       if (!response.ok) throw await responseError(response, "Could not save the review decision.");
@@ -181,6 +189,36 @@ export function CreatorReviewQueue() {
                       </a>
                     </p>
                   ) : <p>No external source supplied.</p>}
+                  <p>
+                    <strong>Social topics:</strong>{" "}
+                    {submission.topics.length
+                      ? submission.topics.map((topic) => `${topic.name}${topic.active ? "" : " (inactive)"}`).join(", ")
+                      : "None"}
+                  </p>
+                  <p>Approval publishes the social topics above. Reject if they are unsuitable.</p>
+                  <fieldset className="creator-option-fieldset">
+                    <legend>Approve exam topic proposals</legend>
+                    <p>Only checked topics will be published; leave all unchecked to publish without exam mappings.</p>
+                    {submission.examMappings.length === 0 ? <p>No exam topics proposed.</p> : null}
+                    {submission.examMappings.map((mapping) => {
+                      const selected = approvedNodes[submission.versionId] ?? [];
+                      return (
+                        <label className="creator-attestation" key={mapping.nodeId}>
+                          <input type="checkbox" checked={selected.includes(mapping.nodeId)}
+                            disabled={!mapping.selectable || Boolean(busy)}
+                            onChange={(event) => setApprovedNodes((previous) => ({
+                              ...previous,
+                              [submission.versionId]: event.target.checked
+                                ? [...selected, mapping.nodeId]
+                                : selected.filter((id) => id !== mapping.nodeId),
+                            }))} />
+                          {mapping.trackTitle} / {mapping.cycleTitle} / {mapping.nodeTitle}
+                          {" "}(syllabus version {mapping.syllabusVersion})
+                          {!mapping.selectable ? " — no longer available" : ""}
+                        </label>
+                      );
+                    })}
+                  </fieldset>
                   <label htmlFor={`review-note-${submission.versionId}`}>
                     Review note (required when rejecting)
                   </label>
