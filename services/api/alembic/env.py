@@ -4,6 +4,7 @@ from sqlalchemy import engine_from_config, pool
 
 from alembic import context
 from app.config import settings
+from app.migration_checks import object_filter
 from app.models import Base
 
 config = context.config
@@ -34,7 +35,10 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
+        context.configure(
+            connection=connection, target_metadata=target_metadata, compare_type=True,
+            include_object=object_filter(connection),
+        )
         with context.begin_transaction():
             context.run_migrations()
 

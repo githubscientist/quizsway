@@ -101,7 +101,8 @@ and CI.
 
 - [x] Maintain a single shared question identity/version model and keep answer
   keys out of public API DTOs.
-- [x] Run API, web, generated-client, and migration checks in CI.
+- [x] Run API, web, generated-client, migration upgrade, and model/schema drift
+  checks in CI.
 - [ ] Record final product identity choices: brand/domain and Android package
   ID. Current names are placeholders.
 - [ ] Record the launch audience decision and constraints. The current exam

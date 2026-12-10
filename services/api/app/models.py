@@ -112,6 +112,7 @@ class Quiz(Base):
     question_version_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("question_versions.id", ondelete="RESTRICT")
     )
+    published_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
 
 class ExamPracticeSeries(Base):
@@ -341,6 +342,7 @@ class QuizAttempt(Base):
     __table_args__ = (
         UniqueConstraint("user_id", "idempotency_key", name="uq_attempt_idempotency"),
         UniqueConstraint("user_id", "question_version_id", name="uq_first_question_attempt"),
+        Index("ix_quiz_attempts_user_quiz", "user_id", "quiz_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -380,6 +382,7 @@ class QuestionVersion(Base):
     __tablename__ = "question_versions"
     __table_args__ = (
         UniqueConstraint("question_id", "version_number", name="uq_question_version_number"),
+        Index("ix_question_versions_question_status", "question_id", "status"),
         Index("ix_question_versions_status_submitted_at", "status", "submitted_at"),
     )
 

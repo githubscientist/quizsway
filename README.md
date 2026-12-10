@@ -214,7 +214,13 @@ uv run python -m scripts.export_openapi
 uv run ruff check .
 uv run pytest
 uv run alembic upgrade head
+uv run alembic check
 ```
+
+The drift check preserves the historical indexes and nullable quiz publication
+timestamp. PostgreSQL may merge the topic-follow unique constraint into the
+equivalent composite primary key; the check ignores it only when that primary
+key actually exists with the same columns.
 
 The API liveness check does not require the database. Readiness reports
 unavailable until PostgreSQL can answer a query. The canonical question
