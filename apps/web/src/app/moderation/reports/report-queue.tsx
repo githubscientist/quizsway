@@ -152,6 +152,7 @@ export function ReportReviewQueue() {
           this queue; up to 50 open reports are shown oldest first.
         </p>
         <p><Link className="text-link" href="/moderation/creator-submissions">Review creator submissions</Link></p>
+        <p><Link className="text-link" href="/moderation/exam-cycles">Review exam cycles</Link></p>
         {loading ? <p role="status">Loading account...</p> : !user ? (
           <p><Link className="exam-signin" href="/signin">Sign in to review reports</Link></p>
         ) : (

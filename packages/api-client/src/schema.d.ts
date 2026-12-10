@@ -72,6 +72,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/exam-cycles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Admin Cycles */
+        get: operations["list_admin_cycles_v1_admin_exam_cycles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/exam-cycles/{cycle_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Admin Cycle Notice History */
+        get: operations["get_admin_cycle_notice_history_v1_admin_exam_cycles__cycle_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/exam-cycles/{cycle_id}/notice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Exam Cycle Notice */
+        put: operations["update_exam_cycle_notice_v1_admin_exam_cycles__cycle_id__notice_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/reports": {
         parameters: {
             query?: never;
@@ -150,6 +201,23 @@ export interface paths {
         };
         /** Get Cycle */
         get: operations["get_cycle_v1_exam_cycles__cycle_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/exam-cycles/{cycle_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Cycle Notice History */
+        get: operations["get_cycle_notice_history_v1_exam_cycles__cycle_id__history_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -732,6 +800,107 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdminCycleNoticeHistoryResponse */
+        AdminCycleNoticeHistoryResponse: {
+            /** Correctionreason */
+            correctionReason: string | null;
+            /**
+             * Datecertainty
+             * @enum {string}
+             */
+            dateCertainty: "UNKNOWN" | "TENTATIVE" | "CONFIRMED";
+            /** Dateprecision */
+            datePrecision: string;
+            /** Examend */
+            examEnd: string | null;
+            /** Examstart */
+            examStart: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Reviewedat
+             * Format: date-time
+             */
+            reviewedAt: string;
+            /**
+             * Reviewedby
+             * Format: uuid
+             */
+            reviewedBy: string;
+            /** Sourcepublishedon */
+            sourcePublishedOn: string | null;
+            /**
+             * Sourceretrievedat
+             * Format: date-time
+             */
+            sourceRetrievedAt: string;
+            /** Sourcesha256 */
+            sourceSha256: string | null;
+            /** Sourceurl */
+            sourceUrl: string;
+            /** Status */
+            status: string;
+            /**
+             * Verifiedat
+             * Format: date-time
+             */
+            verifiedAt: string;
+        };
+        /** AdminCycleResponse */
+        AdminCycleResponse: {
+            /**
+             * Datecertainty
+             * @enum {string}
+             */
+            dateCertainty: "UNKNOWN" | "TENTATIVE" | "CONFIRMED";
+            /** Dateprecision */
+            datePrecision: string;
+            /** Examend */
+            examEnd: string | null;
+            /** Examstart */
+            examStart: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Reviewedat
+             * Format: date-time
+             */
+            reviewedAt: string;
+            /**
+             * Reviewedby
+             * Format: uuid
+             */
+            reviewedBy: string;
+            /** Sourcepublishedon */
+            sourcePublishedOn: string | null;
+            /** Sourceretrievedat */
+            sourceRetrievedAt: string | null;
+            /** Sourcesha256 */
+            sourceSha256: string | null;
+            /** Sourceurl */
+            sourceUrl: string;
+            /** Status */
+            status: string;
+            /** Timezone */
+            timezone: string;
+            /** Title */
+            title: string;
+            /** Trackslug */
+            trackSlug: string;
+            /** Tracktitle */
+            trackTitle: string;
+            /**
+             * Verifiedat
+             * Format: date-time
+             */
+            verifiedAt: string;
+        };
         /** AttemptResponse */
         AttemptResponse: {
             /**
@@ -909,6 +1078,85 @@ export interface components {
             /** Quizcount */
             quizCount: number;
         };
+        /** CycleNoticeHistoryResponse */
+        CycleNoticeHistoryResponse: {
+            /** Correctionreason */
+            correctionReason: string | null;
+            /**
+             * Datecertainty
+             * @enum {string}
+             */
+            dateCertainty: "UNKNOWN" | "TENTATIVE" | "CONFIRMED";
+            /** Dateprecision */
+            datePrecision: string;
+            /** Examend */
+            examEnd: string | null;
+            /** Examstart */
+            examStart: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Reviewedat
+             * Format: date-time
+             */
+            reviewedAt: string;
+            /** Sourcepublishedon */
+            sourcePublishedOn: string | null;
+            /**
+             * Sourceretrievedat
+             * Format: date-time
+             */
+            sourceRetrievedAt: string;
+            /** Sourcesha256 */
+            sourceSha256: string | null;
+            /** Sourceurl */
+            sourceUrl: string;
+            /** Status */
+            status: string;
+            /**
+             * Verifiedat
+             * Format: date-time
+             */
+            verifiedAt: string;
+        };
+        /** CycleNoticeUpdate */
+        CycleNoticeUpdate: {
+            /** Correctionreason */
+            correctionReason?: string | null;
+            /**
+             * Datecertainty
+             * @enum {string}
+             */
+            dateCertainty: "UNKNOWN" | "TENTATIVE" | "CONFIRMED";
+            /**
+             * Dateprecision
+             * @enum {string}
+             */
+            datePrecision: "UNKNOWN" | "DAY";
+            /** Examend */
+            examEnd?: string | null;
+            /** Examstart */
+            examStart?: string | null;
+            /** Sourcepublishedon */
+            sourcePublishedOn?: string | null;
+            /**
+             * Sourceretrievedat
+             * Format: date-time
+             */
+            sourceRetrievedAt: string;
+            /** Sourcesha256 */
+            sourceSha256: string;
+            /** Sourceurl */
+            sourceUrl: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "PLANNED" | "ANNOUNCED" | "APPLICATION_OPEN" | "APPLICATION_CLOSED" | "PREPARATION" | "EXAM_NEAR" | "POSTPONED" | "CANCELLED" | "EXAM_HELD" | "ANSWER_KEY" | "RESULT" | "ARCHIVED";
+        };
         /** CycleResponse */
         CycleResponse: {
             /** Currentsyllabusversionid */
@@ -929,6 +1177,12 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Sourcepublishedon */
+            sourcePublishedOn: string | null;
+            /** Sourceretrievedat */
+            sourceRetrievedAt: string | null;
+            /** Sourcesha256 */
+            sourceSha256: string | null;
             /** Sourceurl */
             sourceUrl: string;
             /** Status */
@@ -1473,6 +1727,107 @@ export interface operations {
             };
         };
     };
+    list_admin_cycles_v1_admin_exam_cycles_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCycleResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_admin_cycle_notice_history_v1_admin_exam_cycles__cycle_id__history_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                cycle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCycleNoticeHistoryResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_exam_cycle_notice_v1_admin_exam_cycles__cycle_id__notice_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                cycle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CycleNoticeUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCycleResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_reports_v1_admin_reports_get: {
         parameters: {
             query?: {
@@ -1643,6 +1998,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CycleResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_cycle_notice_history_v1_exam_cycles__cycle_id__history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cycle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CycleNoticeHistoryResponse"][];
                 };
             };
             /** @description Validation Error */

@@ -1,7 +1,7 @@
 import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from threading import Barrier
 
 import pytest
@@ -20,6 +20,7 @@ from app.models import (
     ContentReport,
     ExamAuthority,
     ExamCycle,
+    ExamCycleNoticeHistory,
     ExamTrack,
     Question,
     QuestionAnswerKey,
@@ -1051,6 +1052,83 @@ def test_exam_date_certainty_is_public_and_requires_a_date(exam_data):
         cycle.date_certainty = "INVALID"
         with pytest.raises(IntegrityError):
             session.commit()
+
+
+def test_moderators_record_exam_cycle_notice_and_lifecycle_history(exam_data, monkeypatch):
+    client, cycle_ids = exam_data
+    cycle_id = cycle_ids[0]
+    assert client.get("/v1/admin/exam-cycles").status_code == 403
+    assert client.get(f"/v1/admin/exam-cycles/{cycle_id}/history").status_code == 403
+    monkeypatch.setattr(settings, "moderator_firebase_uids", "test-user")
+    admin_cycles = client.get("/v1/admin/exam-cycles")
+    assert admin_cycles.status_code == 200
+    assert cycle_id in {uuid.UUID(item["id"]) for item in admin_cycles.json()}
+    assert len(admin_cycles.json()) == 2
+
+    retrieved_at = datetime.now(timezone.utc)
+    exam_start = (retrieved_at.date() + timedelta(days=30)).isoformat()
+    payload = {
+        "status": "ANNOUNCED",
+        "datePrecision": "DAY",
+        "dateCertainty": "CONFIRMED",
+        "examStart": exam_start,
+        "examEnd": None,
+        "sourceUrl": "https://example.org/updated-notice",
+        "sourcePublishedOn": retrieved_at.date().isoformat(),
+        "sourceRetrievedAt": retrieved_at.isoformat(),
+        "sourceSha256": "a" * 64,
+        "correctionReason": "Official notice confirmed the exam date.",
+    }
+    update = client.put(f"/v1/admin/exam-cycles/{cycle_id}/notice", json=payload)
+    assert update.status_code == 200
+    assert update.json()["dateCertainty"] == "CONFIRMED"
+    assert update.json()["sourceSha256"] == "a" * 64
+
+    postponed = {
+        **payload,
+        "status": "POSTPONED",
+        "datePrecision": "UNKNOWN",
+        "dateCertainty": "UNKNOWN",
+        "examStart": None,
+        "sourceUrl": "https://example.org/postponement-notice",
+        "sourceSha256": "b" * 64,
+        "correctionReason": "Authority postponed the examination.",
+    }
+    update = client.put(f"/v1/admin/exam-cycles/{cycle_id}/notice", json=postponed)
+    assert update.status_code == 200
+    assert update.json()["status"] == "POSTPONED"
+    assert update.json()["examStart"] is None
+
+    current = client.get(f"/v1/exam-cycles/{cycle_id}")
+    assert current.status_code == 200
+    assert current.json()["status"] == "POSTPONED"
+    assert datetime.fromisoformat(
+        current.json()["sourceRetrievedAt"].replace("Z", "+00:00")
+    ) == retrieved_at
+    history = client.get(f"/v1/exam-cycles/{cycle_id}/history")
+    assert history.status_code == 200
+    assert len(history.json()) == 2
+    assert history.json()[0]["examStart"] == exam_start
+    assert history.json()[0]["sourcePublishedOn"] == retrieved_at.date().isoformat()
+    assert history.json()[0]["sourceSha256"] == "a" * 64
+    assert history.json()[1]["correctionReason"] == postponed["correctionReason"]
+    assert "reviewedBy" not in history.json()[0]
+    admin_history = client.get(f"/v1/admin/exam-cycles/{cycle_id}/history")
+    assert admin_history.status_code == 200
+    assert all("reviewedBy" in entry for entry in admin_history.json())
+
+    invalid = {**postponed, "correctionReason": "no", "status": "ANNOUNCED"}
+    assert client.put(
+        f"/v1/admin/exam-cycles/{cycle_id}/notice", json=invalid
+    ).status_code == 422
+    assert client.get(f"/v1/exam-cycles/{cycle_ids[2]}/history").status_code == 404
+    with Session(get_engine(settings.database_url)) as session:
+        entries = session.scalars(
+            select(ExamCycleNoticeHistory).where(
+                ExamCycleNoticeHistory.cycle_id == cycle_id
+            )
+        ).all()
+        assert len(entries) == 2
 
 
 def test_pilot_track_seed_is_idempotent_and_does_not_invent_cycles(quiz_client):

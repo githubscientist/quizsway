@@ -1,6 +1,273 @@
 {
   "components": {
     "schemas": {
+      "AdminCycleNoticeHistoryResponse": {
+        "properties": {
+          "correctionReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correctionreason"
+          },
+          "dateCertainty": {
+            "enum": [
+              "UNKNOWN",
+              "TENTATIVE",
+              "CONFIRMED"
+            ],
+            "title": "Datecertainty",
+            "type": "string"
+          },
+          "datePrecision": {
+            "title": "Dateprecision",
+            "type": "string"
+          },
+          "examEnd": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Examend"
+          },
+          "examStart": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Examstart"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "reviewedAt": {
+            "format": "date-time",
+            "title": "Reviewedat",
+            "type": "string"
+          },
+          "reviewedBy": {
+            "format": "uuid",
+            "title": "Reviewedby",
+            "type": "string"
+          },
+          "sourcePublishedOn": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcepublishedon"
+          },
+          "sourceRetrievedAt": {
+            "format": "date-time",
+            "title": "Sourceretrievedat",
+            "type": "string"
+          },
+          "sourceSha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcesha256"
+          },
+          "sourceUrl": {
+            "title": "Sourceurl",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "verifiedAt": {
+            "format": "date-time",
+            "title": "Verifiedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "datePrecision",
+          "dateCertainty",
+          "examStart",
+          "examEnd",
+          "sourceUrl",
+          "sourcePublishedOn",
+          "sourceRetrievedAt",
+          "sourceSha256",
+          "verifiedAt",
+          "reviewedAt",
+          "correctionReason",
+          "reviewedBy"
+        ],
+        "title": "AdminCycleNoticeHistoryResponse",
+        "type": "object"
+      },
+      "AdminCycleResponse": {
+        "properties": {
+          "dateCertainty": {
+            "enum": [
+              "UNKNOWN",
+              "TENTATIVE",
+              "CONFIRMED"
+            ],
+            "title": "Datecertainty",
+            "type": "string"
+          },
+          "datePrecision": {
+            "title": "Dateprecision",
+            "type": "string"
+          },
+          "examEnd": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Examend"
+          },
+          "examStart": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Examstart"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "reviewedAt": {
+            "format": "date-time",
+            "title": "Reviewedat",
+            "type": "string"
+          },
+          "reviewedBy": {
+            "format": "uuid",
+            "title": "Reviewedby",
+            "type": "string"
+          },
+          "sourcePublishedOn": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcepublishedon"
+          },
+          "sourceRetrievedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceretrievedat"
+          },
+          "sourceSha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcesha256"
+          },
+          "sourceUrl": {
+            "title": "Sourceurl",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "trackSlug": {
+            "title": "Trackslug",
+            "type": "string"
+          },
+          "trackTitle": {
+            "title": "Tracktitle",
+            "type": "string"
+          },
+          "verifiedAt": {
+            "format": "date-time",
+            "title": "Verifiedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "trackSlug",
+          "trackTitle",
+          "title",
+          "status",
+          "timezone",
+          "datePrecision",
+          "dateCertainty",
+          "examStart",
+          "examEnd",
+          "sourceUrl",
+          "sourcePublishedOn",
+          "sourceRetrievedAt",
+          "sourceSha256",
+          "verifiedAt",
+          "reviewedBy",
+          "reviewedAt"
+        ],
+        "title": "AdminCycleResponse",
+        "type": "object"
+      },
       "AttemptResponse": {
         "properties": {
           "attemptId": {
@@ -573,6 +840,239 @@
         "title": "CreatorProfileResponse",
         "type": "object"
       },
+      "CycleNoticeHistoryResponse": {
+        "properties": {
+          "correctionReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correctionreason"
+          },
+          "dateCertainty": {
+            "enum": [
+              "UNKNOWN",
+              "TENTATIVE",
+              "CONFIRMED"
+            ],
+            "title": "Datecertainty",
+            "type": "string"
+          },
+          "datePrecision": {
+            "title": "Dateprecision",
+            "type": "string"
+          },
+          "examEnd": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Examend"
+          },
+          "examStart": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Examstart"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "reviewedAt": {
+            "format": "date-time",
+            "title": "Reviewedat",
+            "type": "string"
+          },
+          "sourcePublishedOn": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcepublishedon"
+          },
+          "sourceRetrievedAt": {
+            "format": "date-time",
+            "title": "Sourceretrievedat",
+            "type": "string"
+          },
+          "sourceSha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcesha256"
+          },
+          "sourceUrl": {
+            "title": "Sourceurl",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "verifiedAt": {
+            "format": "date-time",
+            "title": "Verifiedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "datePrecision",
+          "dateCertainty",
+          "examStart",
+          "examEnd",
+          "sourceUrl",
+          "sourcePublishedOn",
+          "sourceRetrievedAt",
+          "sourceSha256",
+          "verifiedAt",
+          "reviewedAt",
+          "correctionReason"
+        ],
+        "title": "CycleNoticeHistoryResponse",
+        "type": "object"
+      },
+      "CycleNoticeUpdate": {
+        "properties": {
+          "correctionReason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correctionreason"
+          },
+          "dateCertainty": {
+            "enum": [
+              "UNKNOWN",
+              "TENTATIVE",
+              "CONFIRMED"
+            ],
+            "title": "Datecertainty",
+            "type": "string"
+          },
+          "datePrecision": {
+            "enum": [
+              "UNKNOWN",
+              "DAY"
+            ],
+            "title": "Dateprecision",
+            "type": "string"
+          },
+          "examEnd": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Examend"
+          },
+          "examStart": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Examstart"
+          },
+          "sourcePublishedOn": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcepublishedon"
+          },
+          "sourceRetrievedAt": {
+            "format": "date-time",
+            "title": "Sourceretrievedat",
+            "type": "string"
+          },
+          "sourceSha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Sourcesha256",
+            "type": "string"
+          },
+          "sourceUrl": {
+            "maxLength": 2000,
+            "minLength": 8,
+            "title": "Sourceurl",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PLANNED",
+              "ANNOUNCED",
+              "APPLICATION_OPEN",
+              "APPLICATION_CLOSED",
+              "PREPARATION",
+              "EXAM_NEAR",
+              "POSTPONED",
+              "CANCELLED",
+              "EXAM_HELD",
+              "ANSWER_KEY",
+              "RESULT",
+              "ARCHIVED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "datePrecision",
+          "dateCertainty",
+          "sourceUrl",
+          "sourceRetrievedAt",
+          "sourceSha256"
+        ],
+        "title": "CycleNoticeUpdate",
+        "type": "object"
+      },
       "CycleResponse": {
         "properties": {
           "currentSyllabusVersionId": {
@@ -629,6 +1129,41 @@
             "title": "Id",
             "type": "string"
           },
+          "sourcePublishedOn": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcepublishedon"
+          },
+          "sourceRetrievedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceretrievedat"
+          },
+          "sourceSha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcesha256"
+          },
           "sourceUrl": {
             "title": "Sourceurl",
             "type": "string"
@@ -661,6 +1196,9 @@
           "examStart",
           "examEnd",
           "sourceUrl",
+          "sourcePublishedOn",
+          "sourceRetrievedAt",
+          "sourceSha256",
           "verifiedAt",
           "currentSyllabusVersionId"
         ],
@@ -2013,6 +2551,191 @@
         ]
       }
     },
+    "/v1/admin/exam-cycles": {
+      "get": {
+        "operationId": "list_admin_cycles_v1_admin_exam_cycles_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminCycleResponse"
+                  },
+                  "title": "Response List Admin Cycles V1 Admin Exam Cycles Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Admin Cycles",
+        "tags": [
+          "exams"
+        ]
+      }
+    },
+    "/v1/admin/exam-cycles/{cycle_id}/history": {
+      "get": {
+        "operationId": "get_admin_cycle_notice_history_v1_admin_exam_cycles__cycle_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cycle_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Cycle Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminCycleNoticeHistoryResponse"
+                  },
+                  "title": "Response Get Admin Cycle Notice History V1 Admin Exam Cycles  Cycle Id  History Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Admin Cycle Notice History",
+        "tags": [
+          "exams"
+        ]
+      }
+    },
+    "/v1/admin/exam-cycles/{cycle_id}/notice": {
+      "put": {
+        "operationId": "update_exam_cycle_notice_v1_admin_exam_cycles__cycle_id__notice_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cycle_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Cycle Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CycleNoticeUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCycleResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Exam Cycle Notice",
+        "tags": [
+          "exams"
+        ]
+      }
+    },
     "/v1/admin/reports": {
       "get": {
         "operationId": "list_reports_v1_admin_reports_get",
@@ -2306,6 +3029,53 @@
           }
         },
         "summary": "Get Cycle",
+        "tags": [
+          "exams"
+        ]
+      }
+    },
+    "/v1/exam-cycles/{cycle_id}/history": {
+      "get": {
+        "operationId": "get_cycle_notice_history_v1_exam_cycles__cycle_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cycle_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Cycle Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CycleNoticeHistoryResponse"
+                  },
+                  "title": "Response Get Cycle Notice History V1 Exam Cycles  Cycle Id  History Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Cycle Notice History",
         "tags": [
           "exams"
         ]

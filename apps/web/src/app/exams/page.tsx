@@ -14,7 +14,25 @@ type Cycle = {
   examStart: string | null;
   examEnd: string | null;
   sourceUrl: string;
+  sourcePublishedOn: string | null;
+  sourceRetrievedAt: string | null;
+  sourceSha256: string | null;
   verifiedAt: string;
+};
+type NoticeHistory = {
+  id: string;
+  status: string;
+  datePrecision: string;
+  dateCertainty: "UNKNOWN" | "TENTATIVE" | "CONFIRMED";
+  examStart: string | null;
+  examEnd: string | null;
+  sourceUrl: string;
+  sourcePublishedOn: string | null;
+  sourceRetrievedAt: string;
+  sourceSha256: string | null;
+  verifiedAt: string;
+  reviewedAt: string;
+  correctionReason: string | null;
 };
 type Track = {
   id: string;
@@ -43,6 +61,10 @@ export default function ExamsPage() {
   const [goalError, setGoalError] = useState("");
   const [goalRetry, setGoalRetry] = useState(0);
   const [busyCycle, setBusyCycle] = useState<string | null>(null);
+  const [noticeHistory, setNoticeHistory] = useState<Record<string, NoticeHistory[]>>({});
+  const [historyOpen, setHistoryOpen] = useState<Record<string, boolean>>({});
+  const [historyLoading, setHistoryLoading] = useState<Record<string, boolean>>({});
+  const [historyErrors, setHistoryErrors] = useState<Record<string, string>>({});
   const generation = useRef(0);
   const currentUser = useRef<string | null>(null);
   currentUser.current = user?.uid ?? null;
@@ -175,6 +197,41 @@ export default function ExamsPage() {
     }
   }
 
+  async function toggleNoticeHistory(cycle: Cycle) {
+    if (historyOpen[cycle.id] && !historyErrors[cycle.id]) {
+      setHistoryOpen((previous) => ({ ...previous, [cycle.id]: false }));
+      return;
+    }
+    setHistoryOpen((previous) => ({ ...previous, [cycle.id]: true }));
+    if (noticeHistory[cycle.id] || historyLoading[cycle.id]) return;
+    if (!API_BASE_URL) {
+      setHistoryErrors((previous) => ({
+        ...previous,
+        [cycle.id]: "The exam service is not configured.",
+      }));
+      return;
+    }
+
+    setHistoryLoading((previous) => ({ ...previous, [cycle.id]: true }));
+    setHistoryErrors((previous) => ({ ...previous, [cycle.id]: "" }));
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/exam-cycles/${cycle.id}/history`,
+        { cache: "no-store" },
+      );
+      if (!response.ok) throw new Error("Could not load notice history. Please retry.");
+      const history = (await response.json()) as NoticeHistory[];
+      setNoticeHistory((previous) => ({ ...previous, [cycle.id]: history }));
+    } catch (error) {
+      setHistoryErrors((previous) => ({
+        ...previous,
+        [cycle.id]: error instanceof Error ? error.message : "Could not load notice history.",
+      }));
+    } finally {
+      setHistoryLoading((previous) => ({ ...previous, [cycle.id]: false }));
+    }
+  }
+
   return (
     <main className="page-shell">
       <SiteHeader />
@@ -260,7 +317,66 @@ export default function ExamsPage() {
                     <p>
                       <a href={cycle.sourceUrl} target="_blank" rel="noopener noreferrer">Official source ↗</a>
                       {" · "}Last checked {new Date(cycle.verifiedAt).toLocaleDateString()}
+                      {cycle.sourcePublishedOn
+                        ? ` · Published ${cycle.sourcePublishedOn}`
+                        : ""}
+                      {cycle.sourceRetrievedAt
+                        ? ` · Retrieved ${new Date(cycle.sourceRetrievedAt).toLocaleString()}`
+                        : ""}
                     </p>
+                    <button
+                      className="exam-history-toggle"
+                      type="button"
+                      disabled={Boolean(historyLoading[cycle.id])}
+                      aria-expanded={Boolean(historyOpen[cycle.id])}
+                      onClick={() => void toggleNoticeHistory(cycle)}
+                    >
+                      {historyLoading[cycle.id]
+                        ? "Loading notice history..."
+                        : historyOpen[cycle.id]
+                          ? "Hide notice history"
+                          : historyErrors[cycle.id]
+                            ? "Retry notice history"
+                            : "View notice history"}
+                    </button>
+                    {historyOpen[cycle.id] ? (
+                      <div className="exam-cycle-history">
+                        {historyErrors[cycle.id] ? (
+                          <p role="alert">{historyErrors[cycle.id]}</p>
+                        ) : historyLoading[cycle.id] ? (
+                          <p role="status">Loading verified notice snapshots...</p>
+                        ) : noticeHistory[cycle.id]?.length ? (
+                          <ol>
+                            {noticeHistory[cycle.id].map((entry) => (
+                              <li key={entry.id}>
+                                <strong>{entry.status.replaceAll("_", " ")}</strong>
+                                {entry.examStart
+                                  ? ` · ${entry.examStart}${entry.examEnd ? ` to ${entry.examEnd}` : ""}`
+                                  : " · Date not confirmed"}
+                                <p>
+                                  Published: {entry.sourcePublishedOn ?? "Not recorded"} ·
+                                  {" "}Retrieved: {new Date(entry.sourceRetrievedAt).toLocaleString()} ·
+                                  {" "}Checked: {new Date(entry.verifiedAt).toLocaleString()}
+                                </p>
+                                <p>
+                                  <a href={entry.sourceUrl} target="_blank" rel="noopener noreferrer">
+                                    Verified source ↗
+                                  </a>
+                                  {entry.sourceSha256 ? (
+                                    <> · SHA-256 <code>{entry.sourceSha256}</code></>
+                                  ) : " · Checksum not recorded"}
+                                </p>
+                                {entry.correctionReason ? (
+                                  <p><strong>Correction:</strong> {entry.correctionReason}</p>
+                                ) : null}
+                              </li>
+                            ))}
+                          </ol>
+                        ) : (
+                          <p>No verified notice history has been recorded yet.</p>
+                        )}
+                      </div>
+                    ) : null}
                   </section>
                 );
               })}

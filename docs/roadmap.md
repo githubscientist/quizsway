@@ -154,13 +154,16 @@ private exam goals, date certainty, partial versioned syllabus pilot, topic
 mapping, exam/topic filters, social topic follows, creator follows/profiles,
 Following feed, likes, and bookmarks.
 
-- [ ] Complete the exam-cycle detail and verified notice history: authority
-  source, source publication/retrieval/check times, checksum, certainty,
-  reviewer, approval/correction history, and no public draft leakage.
-- [ ] Add lifecycle handling for announced, application-open/closed,
-  preparation, postponed/cancelled, exam-held, results, and archived states.
-  Preserve old dates and correction reasons; suppress countdowns and scheduled
-  activity when dates are unknown or a cycle is postponed.
+- [~] Verified notice snapshots now retain source URL, publication date,
+  retrieval/check timestamps, checksum, date certainty, moderator reviewer, and
+  correction reason. The migration preserves existing approved-cycle evidence; public
+  history hides draft cycles. Establish source-check cadence and verify old
+  records against their original notices.
+- [~] Lifecycle statuses can be recorded through the moderator workflow, with
+  old dates/statuses retained in history and a correction reason required for
+  changes. The learner UI suppresses dates for postponed/cancelled cycles and
+  does not show countdowns. Define transition policy and scheduled activity
+  behavior before adding either.
 - [ ] Establish a manual source-check cadence and change-review procedure for
   the official TNPSC/NTA sources. Do not bypass blocked pages or publish
   unreviewed extraction results.
@@ -189,7 +192,8 @@ Following feed, likes, and bookmarks.
 filters work after reload; no duplicate logical question or double first
 attempt; version changes preserve prior history; tentative/unknown dates never
 show a misleading countdown; approved notice and source/reviewer requirements
-are enforced.
+are enforced; source-check cadence and lifecycle transition policy are
+documented.
 
 ### M3 — Editorial workflow and social safety `[~]`
 

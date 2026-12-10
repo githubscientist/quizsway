@@ -785,6 +785,65 @@ a {
   margin: 8px 0;
 }
 
+.exam-cycle-history {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-soft);
+}
+
+.exam-cycle-history ol {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.exam-cycle-history li,
+.exam-cycle-history p {
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.exam-cycle-history li > strong {
+  color: var(--color-ink);
+}
+
+.exam-cycle-history code {
+  word-break: break-all;
+}
+
+.cycle-review-selector {
+  display: grid;
+  gap: 6px;
+  max-width: 520px;
+  margin: 20px 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.cycle-review-selector select {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+}
+
+.cycle-review-current {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.cycle-review-form {
+  max-width: 760px;
+}
+
 .hero {
   min-height: 570px;
   display: grid;

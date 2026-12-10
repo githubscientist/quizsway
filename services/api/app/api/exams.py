@@ -1,5 +1,6 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal, Optional
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -8,11 +9,19 @@ from sqlalchemy import String, cast, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.comments import moderator_user
 from app.api.quizzes import active_user
 from app.config import settings
 from app.database import get_engine
 from app.firebase_auth import require_firebase_user
-from app.models import ExamAuthority, ExamCycle, ExamTrack, SyllabusVersion, UserExamGoal
+from app.models import (
+    ExamAuthority,
+    ExamCycle,
+    ExamCycleNoticeHistory,
+    ExamTrack,
+    SyllabusVersion,
+    UserExamGoal,
+)
 
 router = APIRouter(tags=["exams"])
 
@@ -32,8 +41,67 @@ class CycleResponse(BaseModel):
     examStart: Optional[date]
     examEnd: Optional[date]
     sourceUrl: str
+    sourcePublishedOn: Optional[date]
+    sourceRetrievedAt: Optional[datetime]
+    sourceSha256: Optional[str]
     verifiedAt: datetime
     currentSyllabusVersionId: Optional[UUID]
+
+
+class CycleNoticeHistoryResponse(BaseModel):
+    id: UUID
+    status: str
+    datePrecision: str
+    dateCertainty: Literal["UNKNOWN", "TENTATIVE", "CONFIRMED"]
+    examStart: Optional[date]
+    examEnd: Optional[date]
+    sourceUrl: str
+    sourcePublishedOn: Optional[date]
+    sourceRetrievedAt: datetime
+    sourceSha256: Optional[str]
+    verifiedAt: datetime
+    reviewedAt: datetime
+    correctionReason: Optional[str]
+
+
+class AdminCycleNoticeHistoryResponse(CycleNoticeHistoryResponse):
+    reviewedBy: UUID
+
+
+class AdminCycleResponse(BaseModel):
+    id: UUID
+    trackSlug: str
+    trackTitle: str
+    title: str
+    status: str
+    timezone: str
+    datePrecision: str
+    dateCertainty: Literal["UNKNOWN", "TENTATIVE", "CONFIRMED"]
+    examStart: Optional[date]
+    examEnd: Optional[date]
+    sourceUrl: str
+    sourcePublishedOn: Optional[date]
+    sourceRetrievedAt: Optional[datetime]
+    sourceSha256: Optional[str]
+    verifiedAt: datetime
+    reviewedBy: UUID
+    reviewedAt: datetime
+
+
+class CycleNoticeUpdate(BaseModel):
+    status: Literal[
+        "PLANNED", "ANNOUNCED", "APPLICATION_OPEN", "APPLICATION_CLOSED", "PREPARATION",
+        "EXAM_NEAR", "POSTPONED", "CANCELLED", "EXAM_HELD", "ANSWER_KEY", "RESULT", "ARCHIVED",
+    ]
+    datePrecision: Literal["UNKNOWN", "DAY"]
+    dateCertainty: Literal["UNKNOWN", "TENTATIVE", "CONFIRMED"]
+    examStart: Optional[date] = None
+    examEnd: Optional[date] = None
+    sourceUrl: str = Field(min_length=8, max_length=2000)
+    sourcePublishedOn: Optional[date] = None
+    sourceRetrievedAt: datetime
+    sourceSha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    correctionReason: Optional[str] = Field(default=None, max_length=500)
 
 
 class TrackResponse(BaseModel):
@@ -63,6 +131,12 @@ class GoalResponse(BaseModel):
     preferredLanguage: Optional[str]
 
 
+def ensure_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 def public_track_conditions():
     return (
         ExamAuthority.active.is_(True),
@@ -87,8 +161,33 @@ def cycle_response(cycle: ExamCycle, syllabus_id: Optional[UUID] = None) -> Cycl
         id=cycle.id, title=cycle.title, status=cycle.status, timezone=cycle.timezone,
         datePrecision=cycle.date_precision, dateCertainty=cycle.date_certainty,
         examStart=cycle.exam_start, examEnd=cycle.exam_end,
-        sourceUrl=cycle.source_url, verifiedAt=cycle.verified_at,
+        sourceUrl=cycle.source_url, sourcePublishedOn=cycle.source_published_on,
+        sourceRetrievedAt=(
+            ensure_utc(cycle.source_retrieved_at) if cycle.source_retrieved_at else None
+        ),
+        sourceSha256=cycle.source_sha256, verifiedAt=ensure_utc(cycle.verified_at),
         currentSyllabusVersionId=syllabus_id,
+    )
+
+
+def admin_cycle_response(cycle: ExamCycle, track: ExamTrack) -> AdminCycleResponse:
+    if (
+        cycle.source_url is None
+        or cycle.verified_at is None
+        or cycle.reviewed_by is None
+        or cycle.reviewed_at is None
+    ):
+        raise ValueError("An approved exam cycle must have verified review metadata")
+    return AdminCycleResponse(
+        id=cycle.id, trackSlug=track.slug, trackTitle=track.title, title=cycle.title,
+        status=cycle.status, timezone=cycle.timezone, datePrecision=cycle.date_precision,
+        dateCertainty=cycle.date_certainty, examStart=cycle.exam_start, examEnd=cycle.exam_end,
+        sourceUrl=cycle.source_url, sourcePublishedOn=cycle.source_published_on,
+        sourceRetrievedAt=(
+            ensure_utc(cycle.source_retrieved_at) if cycle.source_retrieved_at else None
+        ),
+        sourceSha256=cycle.source_sha256, verifiedAt=ensure_utc(cycle.verified_at),
+        reviewedBy=cycle.reviewed_by, reviewedAt=ensure_utc(cycle.reviewed_at),
     )
 
 
@@ -190,6 +289,183 @@ def get_cycle(cycle_id: UUID) -> CycleResponse:
             SyllabusVersion.review_state == "APPROVED",
         ))
         return cycle_response(cycle, syllabus_id)
+
+
+@router.get(
+    "/exam-cycles/{cycle_id}/history",
+    response_model=list[CycleNoticeHistoryResponse],
+)
+def get_cycle_notice_history(
+    cycle_id: UUID, response: Response
+) -> list[CycleNoticeHistoryResponse]:
+    response.headers["Cache-Control"] = "public, max-age=60"
+    with Session(get_engine(settings.database_url)) as session:
+        visible_cycle(session, cycle_id)
+        history = session.scalars(
+            select(ExamCycleNoticeHistory)
+            .where(ExamCycleNoticeHistory.cycle_id == cycle_id)
+            .order_by(ExamCycleNoticeHistory.reviewed_at, ExamCycleNoticeHistory.id)
+        ).all()
+        return [
+            CycleNoticeHistoryResponse(
+                id=entry.id, status=entry.status, datePrecision=entry.date_precision,
+                dateCertainty=entry.date_certainty, examStart=entry.exam_start,
+                examEnd=entry.exam_end, sourceUrl=entry.source_url,
+                sourcePublishedOn=entry.source_published_on,
+                sourceRetrievedAt=ensure_utc(entry.source_retrieved_at),
+                sourceSha256=entry.source_sha256, verifiedAt=ensure_utc(entry.verified_at),
+                reviewedAt=ensure_utc(entry.reviewed_at),
+                correctionReason=entry.correction_reason,
+            )
+            for entry in history
+        ]
+
+
+@router.get(
+    "/admin/exam-cycles/{cycle_id}/history",
+    response_model=list[AdminCycleNoticeHistoryResponse],
+)
+def get_admin_cycle_notice_history(
+    cycle_id: UUID,
+    response: Response,
+    firebase_user: dict = Depends(require_firebase_user),
+) -> list[AdminCycleNoticeHistoryResponse]:
+    response.headers["Cache-Control"] = "private, no-store"
+    with Session(get_engine(settings.database_url)) as session:
+        moderator_user(session, firebase_user)
+        cycle = session.get(ExamCycle, cycle_id)
+        if cycle is None or cycle.review_state != "APPROVED":
+            raise HTTPException(status_code=404, detail="approved exam cycle not found")
+        history = session.scalars(
+            select(ExamCycleNoticeHistory)
+            .where(ExamCycleNoticeHistory.cycle_id == cycle_id)
+            .order_by(ExamCycleNoticeHistory.reviewed_at, ExamCycleNoticeHistory.id)
+        ).all()
+        return [
+            AdminCycleNoticeHistoryResponse(
+                id=entry.id, status=entry.status, datePrecision=entry.date_precision,
+                dateCertainty=entry.date_certainty, examStart=entry.exam_start,
+                examEnd=entry.exam_end, sourceUrl=entry.source_url,
+                sourcePublishedOn=entry.source_published_on,
+                sourceRetrievedAt=ensure_utc(entry.source_retrieved_at),
+                sourceSha256=entry.source_sha256, verifiedAt=ensure_utc(entry.verified_at),
+                reviewedAt=ensure_utc(entry.reviewed_at),
+                correctionReason=entry.correction_reason,
+                reviewedBy=entry.reviewed_by,
+            )
+            for entry in history
+        ]
+
+
+@router.get("/admin/exam-cycles", response_model=list[AdminCycleResponse])
+def list_admin_cycles(
+    response: Response, firebase_user: dict = Depends(require_firebase_user)
+) -> list[AdminCycleResponse]:
+    response.headers["Cache-Control"] = "private, no-store"
+    with Session(get_engine(settings.database_url)) as session:
+        moderator_user(session, firebase_user)
+        rows = session.execute(
+            select(ExamCycle, ExamTrack)
+            .join(ExamTrack, ExamCycle.track_id == ExamTrack.id)
+            .where(ExamCycle.review_state == "APPROVED")
+            .order_by(ExamTrack.title, ExamCycle.title, ExamCycle.id)
+        ).all()
+        return [admin_cycle_response(cycle, track) for cycle, track in rows]
+
+
+@router.put(
+    "/admin/exam-cycles/{cycle_id}/notice",
+    response_model=AdminCycleResponse,
+)
+def update_exam_cycle_notice(
+    cycle_id: UUID,
+    request: CycleNoticeUpdate,
+    response: Response,
+    firebase_user: dict = Depends(require_firebase_user),
+) -> AdminCycleResponse:
+    response.headers["Cache-Control"] = "private, no-store"
+    source_url = request.sourceUrl.strip()
+    parsed_source = urlsplit(source_url)
+    if parsed_source.scheme != "https" or not parsed_source.netloc:
+        raise HTTPException(status_code=422, detail="source URL must be a valid HTTPS URL")
+    if request.examEnd and not request.examStart:
+        raise HTTPException(status_code=422, detail="exam end requires an exam start")
+    if request.examStart and request.datePrecision != "DAY":
+        raise HTTPException(status_code=422, detail="dated cycles require day precision")
+    if not request.examStart and request.datePrecision != "UNKNOWN":
+        raise HTTPException(status_code=422, detail="unknown dates require unknown precision")
+    if request.examEnd and request.examEnd < request.examStart:
+        raise HTTPException(status_code=422, detail="exam end cannot precede exam start")
+    if request.dateCertainty != "UNKNOWN" and not request.examStart:
+        raise HTTPException(status_code=422, detail="dated certainty requires an exam start")
+    if request.sourceRetrievedAt.tzinfo is None or request.sourceRetrievedAt.utcoffset() is None:
+        raise HTTPException(status_code=422, detail="source retrieval time must include a timezone")
+
+    now = datetime.now(timezone.utc)
+    retrieved_at = request.sourceRetrievedAt.astimezone(timezone.utc)
+    if retrieved_at > now + timedelta(minutes=5):
+        raise HTTPException(status_code=422, detail="source retrieval time cannot be in the future")
+    if request.sourcePublishedOn and request.sourcePublishedOn > retrieved_at.date():
+        raise HTTPException(
+            status_code=422, detail="source publication date cannot follow retrieval time"
+        )
+
+    with Session(get_engine(settings.database_url)) as session:
+        reviewer = moderator_user(session, firebase_user)
+        cycle = session.get(ExamCycle, cycle_id)
+        if cycle is None or cycle.review_state != "APPROVED":
+            raise HTTPException(status_code=404, detail="approved exam cycle not found")
+        track = session.get(ExamTrack, cycle.track_id)
+        if track is None:
+            raise HTTPException(status_code=404, detail="exam track not found")
+
+        updated_fields = (
+            cycle.status != request.status
+            or cycle.date_precision != request.datePrecision
+            or cycle.date_certainty != request.dateCertainty
+            or cycle.exam_start != request.examStart
+            or cycle.exam_end != request.examEnd
+            or cycle.source_url != source_url
+            or cycle.source_published_on != request.sourcePublishedOn
+            or cycle.source_sha256 != request.sourceSha256
+        )
+        correction_reason = request.correctionReason.strip() if request.correctionReason else ""
+        if updated_fields and len(correction_reason) < 5:
+            raise HTTPException(
+                status_code=422,
+                detail="a correction reason of at least five characters is required for changes",
+            )
+
+        cycle.status = request.status
+        cycle.date_precision = request.datePrecision
+        cycle.date_certainty = request.dateCertainty
+        cycle.exam_start = request.examStart
+        cycle.exam_end = request.examEnd
+        cycle.source_url = source_url
+        cycle.source_published_on = request.sourcePublishedOn
+        cycle.source_retrieved_at = retrieved_at
+        cycle.source_sha256 = request.sourceSha256
+        cycle.verified_at = now
+        cycle.reviewed_by = reviewer.id
+        cycle.reviewed_at = now
+        session.add(ExamCycleNoticeHistory(
+            cycle_id=cycle.id,
+            status=cycle.status,
+            date_precision=cycle.date_precision,
+            date_certainty=cycle.date_certainty,
+            exam_start=cycle.exam_start,
+            exam_end=cycle.exam_end,
+            source_url=source_url,
+            source_published_on=cycle.source_published_on,
+            source_retrieved_at=retrieved_at,
+            source_sha256=cycle.source_sha256,
+            verified_at=now,
+            reviewed_by=reviewer.id,
+            reviewed_at=now,
+            correction_reason=correction_reason or None,
+        ))
+        session.commit()
+        return admin_cycle_response(cycle, track)
 
 
 @router.get("/me/exam-goals", response_model=list[GoalResponse])

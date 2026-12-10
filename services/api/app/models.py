@@ -434,12 +434,62 @@ class ExamCycle(Base):
     exam_start: Mapped[Optional[date]] = mapped_column(Date)
     exam_end: Mapped[Optional[date]] = mapped_column(Date)
     source_url: Mapped[Optional[str]] = mapped_column(Text)
+    source_published_on: Mapped[Optional[date]] = mapped_column(Date)
+    source_retrieved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     source_sha256: Mapped[Optional[str]] = mapped_column(String(64))
     verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     reviewed_by: Mapped[Optional[uuid.UUID]] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT")
     )
     reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+
+class ExamCycleNoticeHistory(Base):
+    __tablename__ = "exam_cycle_notice_history"
+    __table_args__ = (
+        Index("ix_exam_cycle_notice_history_cycle_reviewed", "cycle_id", "reviewed_at"),
+        CheckConstraint(
+            "source_url LIKE 'https://%'", name="ck_exam_cycle_notice_source_https"
+        ),
+        CheckConstraint(
+            "source_sha256 IS NULL OR length(source_sha256) = 64",
+            name="ck_exam_cycle_notice_sha256_length",
+        ),
+        CheckConstraint(
+            "exam_end IS NULL OR (exam_start IS NOT NULL AND exam_end >= exam_start)",
+            name="ck_exam_cycle_notice_dates",
+        ),
+        CheckConstraint(
+            "(exam_start IS NULL AND exam_end IS NULL AND date_precision = 'UNKNOWN') OR "
+            "(exam_start IS NOT NULL AND date_precision = 'DAY')",
+            name="ck_exam_cycle_notice_date_precision",
+        ),
+        CheckConstraint(
+            "date_certainty IN ('UNKNOWN', 'TENTATIVE', 'CONFIRMED') AND "
+            "(date_certainty = 'UNKNOWN' OR exam_start IS NOT NULL)",
+            name="ck_exam_cycle_notice_date_certainty",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    cycle_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("exam_cycles.id", ondelete="RESTRICT"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    date_precision: Mapped[str] = mapped_column(String(16), nullable=False)
+    date_certainty: Mapped[str] = mapped_column(String(16), nullable=False)
+    exam_start: Mapped[Optional[date]] = mapped_column(Date)
+    exam_end: Mapped[Optional[date]] = mapped_column(Date)
+    source_url: Mapped[str] = mapped_column(Text, nullable=False)
+    source_published_on: Mapped[Optional[date]] = mapped_column(Date)
+    source_retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    source_sha256: Mapped[Optional[str]] = mapped_column(String(64))
+    verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    reviewed_by: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    correction_reason: Mapped[Optional[str]] = mapped_column(Text)
 
 
 class UserExamGoal(Base):
