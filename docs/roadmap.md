@@ -52,6 +52,8 @@ configure a production cloud deployment.
 
 - [x] Exam authorities, tracks, reviewed cycles, official-source references,
   date certainty, and private cycle follow/unfollow.
+- [x] Exam discovery filters by search, country code, cycle status, and followed
+  cycles before pagination. Followed results are private and account-scoped.
 - [x] Versioned, explicitly partial syllabus pilot with reviewed topic
   mappings; exam/topic-filtered feed and a private topic progress dashboard.
 - [x] Social topic discovery/follows, dedicated topic feeds, and topic/exam
@@ -202,9 +204,10 @@ quizzes mapped to followed exam cycles.
 - [x] Add stable public quiz URLs, answer-safe previews/Open Graph metadata,
   share/copy actions, and a practice link to the exact quiz. Private drafts are
   unavailable; the route uses no external redirects.
-- [ ] Improve discovery filters for authority, subject, region, cycle status,
-  followed exams/topics, and attempt state; preserve accessible loading,
-  error, and empty states.
+- [~] Exam discovery supports authority/name search, country code, cycle status,
+  and followed cycles. Add subject/region filters and improve discovery across
+  followed topics and attempt state; retain accessible loading, error, and
+  empty states.
 - [ ] Grow the question collection toward the blueprint's *proposed* 300–500
   reviewed questions across 2–3 focused tracks and general practice, with
   about 30 per selected topic where feasible. Treat this as a reviewed-content

@@ -1396,6 +1396,82 @@ def test_exam_catalogue_hides_unreviewed_content_and_unknown_dates(exam_data):
     assert client.get("/v1/exams", params={"q": "%"}).json()["items"] == []
 
 
+def test_exam_catalogue_filters_status_and_followed_cycles_before_pagination(exam_data):
+    client, cycle_ids = exam_data
+    with Session(get_engine(settings.database_url)) as session:
+        first = session.get(ExamCycle, cycle_ids[0])
+        first.status = "POSTPONED"
+        authority = session.scalar(select(ExamAuthority))
+        reviewer = session.scalar(select(User).where(User.firebase_uid == "test-user"))
+        for index in range(2):
+            track = ExamTrack(
+                id=uuid.uuid4(), authority_id=authority.id, slug=f"filtered-{index}",
+                title=f"Filtered exam {index}", aliases=[], languages=["en"],
+                audience_scope="ADULT", status="PUBLISHED",
+            )
+            session.add(track)
+            session.flush()
+            cycle = ExamCycle(
+                id=uuid.uuid4(), track_id=track.id, cycle_key="cycle",
+                title=f"Filtered cycle {index}", status="POSTPONED",
+                review_state="APPROVED", timezone="UTC", date_precision="UNKNOWN",
+                source_url="https://example.org/notice", verified_at=datetime.now(timezone.utc),
+                reviewed_by=reviewer.id, reviewed_at=datetime.now(timezone.utc),
+            )
+            session.add(cycle)
+            session.flush()
+            cycle_ids.append(cycle.id)
+        session.commit()
+
+    response = client.get("/v1/exams", params={"status": "POSTPONED", "limit": 1})
+    assert response.status_code == 200
+    first_page = response.json()
+    assert first_page["items"][0]["slug"] == "example-track"
+    assert [cycle["id"] for cycle in first_page["items"][0]["cycles"]] == [str(cycle_ids[0])]
+    second_page = client.get("/v1/exams", params={
+        "status": "POSTPONED", "limit": 1, "cursor": first_page["nextCursor"],
+    }).json()
+    assert second_page["items"][0]["slug"] == "filtered-0"
+    assert client.get("/v1/exams", params={"status": "DRAFT"}).status_code == 422
+    assert client.get("/v1/exams", params={
+        "status": "POSTPONED", "country": "US"
+    }).json()["items"] == []
+
+    for cycle_id in (cycle_ids[0], cycle_ids[1], cycle_ids[5]):
+        assert client.put(f"/v1/me/exam-goals/{cycle_id}", json={}).status_code == 200
+    with Session(get_engine(settings.database_url)) as session:
+        user = session.scalar(select(User).where(User.firebase_uid == "test-user"))
+        session.add(UserExamGoal(user_id=user.id, cycle_id=cycle_ids[2], active=True))
+        session.commit()
+    all_followed = client.get("/v1/me/exams").json()["items"]
+    assert {cycle["id"] for track in all_followed for cycle in track["cycles"]} == {
+        str(cycle_ids[0]), str(cycle_ids[1]), str(cycle_ids[5])
+    }
+    followed = client.get("/v1/me/exams", params={"status": "POSTPONED", "limit": 1})
+    assert followed.status_code == 200
+    assert followed.headers["cache-control"] == "private, no-store"
+    page = followed.json()
+    assert [cycle["id"] for cycle in page["items"][0]["cycles"]] == [str(cycle_ids[0])]
+    assert page["nextCursor"] is not None
+    last = client.get("/v1/me/exams", params={
+        "status": "POSTPONED", "limit": 1, "cursor": page["nextCursor"],
+    }).json()
+    assert last["items"][0]["slug"] == "filtered-1"
+    assert last["nextCursor"] is None
+    assert client.get("/v1/me/exams", params={"q": "filtered", "country": "in"}).json()[
+        "items"
+    ][0]["slug"] == "filtered-1"
+    assert client.delete(f"/v1/me/exam-goals/{cycle_ids[0]}").status_code == 204
+    assert client.get("/v1/me/exams", params={"status": "POSTPONED"}).json()["items"][0][
+        "slug"
+    ] == "filtered-1"
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "another-exam-user"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    assert client.get("/v1/me/exams").json()["items"] == []
+    del app.dependency_overrides[require_firebase_user]
+    assert client.get("/v1/me/exams").status_code == 401
+
+
 def test_exam_goals_are_private_and_follow_unfollow_is_idempotent(exam_data):
     client, cycle_ids = exam_data
     for cycle_id in cycle_ids[:2]:

@@ -689,7 +689,8 @@ a {
   gap: 8px;
 }
 
-.exam-search input {
+.exam-search input:not([type="checkbox"]),
+.exam-search select {
   min-width: 0;
   min-height: 48px;
   flex: 1;
@@ -699,6 +700,32 @@ a {
   background: var(--color-surface);
   color: var(--color-ink);
   font: inherit;
+}
+
+.exam-search .exam-filter-fields {
+  flex-wrap: wrap;
+}
+
+.exam-filter-fields label {
+  display: grid;
+  flex: 1 1 180px;
+  gap: 8px;
+}
+
+.exam-followed-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.exam-followed-filter input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+.exam-search > button {
+  justify-self: start;
 }
 
 .exam-search button,

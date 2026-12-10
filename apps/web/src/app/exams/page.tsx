@@ -47,12 +47,23 @@ type Goal = { cycleId: string };
 type GoalsState = { uid: string; ids: string[] };
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL;
+const CYCLE_STATUSES = [
+  "PLANNED", "ANNOUNCED", "APPLICATION_OPEN", "APPLICATION_CLOSED", "PREPARATION",
+  "EXAM_NEAR", "POSTPONED", "CANCELLED", "EXAM_HELD", "ANSWER_KEY", "RESULT", "ARCHIVED",
+];
 
 export default function ExamsPage() {
   const { user, loading } = useFirebaseAuth();
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
+  const [countryInput, setCountryInput] = useState("");
+  const [country, setCountry] = useState("");
+  const [statusInput, setStatusInput] = useState("");
+  const [status, setStatus] = useState("");
+  const [followingInput, setFollowingInput] = useState(false);
+  const [following, setFollowing] = useState(false);
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null);
+  const [catalogueOwner, setCatalogueOwner] = useState<string | null>(null);
   const [catalogueLoading, setCatalogueLoading] = useState(true);
   const [catalogueError, setCatalogueError] = useState("");
   const [catalogueRetry, setCatalogueRetry] = useState(0);
@@ -69,6 +80,7 @@ export default function ExamsPage() {
   const currentUser = useRef<string | null>(null);
   currentUser.current = user?.uid ?? null;
   const myGoals = user && goals?.uid === user.uid ? goals.ids : null;
+  const shownCatalogue = catalogueOwner === (following ? user?.uid : null) ? catalogue : null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -76,17 +88,39 @@ export default function ExamsPage() {
     const base = API_BASE_URL;
     setCatalogueLoading(true);
     setCatalogue(null);
+    setCatalogueOwner(null);
     setCatalogueError("");
     setLoadingMore(false);
+    if (following && !user) {
+      setCatalogueLoading(false);
+      return () => {
+        controller.abort();
+        generation.current++;
+      };
+    }
     async function loadCatalogue() {
       try {
         if (!base) throw new Error("The exam service is not configured.");
         const params = new URLSearchParams();
         if (query) params.set("q", query);
-        const response = await fetch(`${base}/exams?${params}`, { signal: controller.signal });
+        if (country) params.set("country", country);
+        if (status) params.set("status", status);
+        const headers: Record<string, string> = {};
+        if (following && user) {
+          headers.Authorization = `Bearer ${await user.getIdToken()}`;
+          const bootstrap = await fetch(`${base}/me/bootstrap`, {
+            method: "POST", headers, signal: controller.signal,
+          });
+          if (!bootstrap.ok) throw new Error("Could not load your account. Please retry.");
+        }
+        const response = await fetch(`${base}${following ? "/me/exams" : "/exams"}?${params}`, {
+          headers, signal: controller.signal, cache: "no-store",
+        });
         if (!response.ok) throw new Error("Could not load exams. Please retry.");
         const data = (await response.json()) as Catalogue;
-        if (!controller.signal.aborted && generation.current === activeGeneration) {
+        if (!controller.signal.aborted && generation.current === activeGeneration
+          && (!following || currentUser.current === user?.uid)) {
+          setCatalogueOwner(following ? user?.uid ?? null : null);
           setCatalogue(data);
         }
       } catch (error) {
@@ -102,7 +136,7 @@ export default function ExamsPage() {
       controller.abort();
       generation.current++;
     };
-  }, [query, catalogueRetry]);
+  }, [query, country, status, following, user, catalogueRetry]);
 
   useEffect(() => {
     if (!user) return;
@@ -139,20 +173,30 @@ export default function ExamsPage() {
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setQuery(search.trim());
+    setCountry(countryInput.toUpperCase());
+    setStatus(statusInput);
+    setFollowing(followingInput);
   }
 
   async function loadMore() {
-    if (!catalogue?.nextCursor || !API_BASE_URL || loadingMore) return;
+    if (!shownCatalogue?.nextCursor || !API_BASE_URL || loadingMore || (following && !user)) return;
     const activeGeneration = generation.current;
+    const uid = user?.uid;
     setLoadingMore(true);
     setCatalogueError("");
     try {
-      const params = new URLSearchParams({ cursor: catalogue.nextCursor });
+      const params = new URLSearchParams({ cursor: shownCatalogue.nextCursor });
       if (query) params.set("q", query);
-      const response = await fetch(`${API_BASE_URL}/exams?${params}`);
+      if (country) params.set("country", country);
+      if (status) params.set("status", status);
+      const headers: Record<string, string> = {};
+      if (following && user) headers.Authorization = `Bearer ${await user.getIdToken()}`;
+      const response = await fetch(`${API_BASE_URL}${following ? "/me/exams" : "/exams"}?${params}`, {
+        headers, cache: "no-store",
+      });
       if (!response.ok) throw new Error("Could not load more exams. Please retry.");
       const data = (await response.json()) as Catalogue;
-      if (generation.current === activeGeneration) {
+      if (generation.current === activeGeneration && (!following || currentUser.current === uid)) {
         setCatalogue((previous) => previous
           ? { items: [...previous.items, ...data.items], nextCursor: data.nextCursor }
           : previous);
@@ -166,7 +210,7 @@ export default function ExamsPage() {
     }
   }
 
-  async function toggleGoal(cycle: Cycle, following: boolean) {
+  async function toggleGoal(cycle: Cycle, wasFollowing: boolean) {
     if (!user || !API_BASE_URL || !myGoals || busyCycle) return;
     const uid = user.uid;
     setBusyCycle(cycle.id);
@@ -174,20 +218,21 @@ export default function ExamsPage() {
     try {
       const token = await user.getIdToken();
       const response = await fetch(`${API_BASE_URL}/me/exam-goals/${cycle.id}`, {
-        method: following ? "DELETE" : "PUT",
+        method: wasFollowing ? "DELETE" : "PUT",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        ...(following ? {} : { body: JSON.stringify({}) }),
+        ...(wasFollowing ? {} : { body: JSON.stringify({}) }),
       });
       if (!response.ok) throw new Error("Could not update your exam goal. Please retry.");
       if (currentUser.current !== uid) return;
       setGoals((previous) => previous?.uid === uid
         ? {
             uid,
-            ids: following
+            ids: wasFollowing
               ? previous.ids.filter((id) => id !== cycle.id)
               : [...previous.ids, cycle.id],
           }
         : previous);
+      if (following) setCatalogueRetry((value) => value + 1);
     } catch (error) {
       if (currentUser.current === uid) {
         setGoalError(error instanceof Error ? error.message : "Could not update your exam goal.");
@@ -247,10 +292,35 @@ export default function ExamsPage() {
           <label htmlFor="exam-search">Search by exam, abbreviation, or authority</label>
           <div>
             <input id="exam-search" value={search} onChange={(event) => setSearch(event.target.value)} />
-            <button type="submit">Search</button>
           </div>
+          <div className="exam-filter-fields">
+            <label>
+              Country code (optional)
+              <input value={countryInput} onChange={(event) => setCountryInput(event.target.value)}
+                maxLength={2} pattern="[A-Za-z]{2}" placeholder="e.g. IN" />
+            </label>
+            <label>
+              Cycle status
+              <select value={statusInput} onChange={(event) => setStatusInput(event.target.value)}>
+                <option value="">All statuses</option>
+                {CYCLE_STATUSES.map((value) => (
+                  <option value={value} key={value}>{value.replaceAll("_", " ")}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label className="exam-followed-filter">
+            <input type="checkbox" checked={followingInput} disabled={!user && !followingInput}
+              onChange={(event) => setFollowingInput(event.target.checked)} />
+            Only exams I follow
+          </label>
+          {!user ? <p>Sign in to filter by followed exams.</p> : null}
+          <button type="submit">Apply filters</button>
         </form>
 
+        {following && !user && !loading ? (
+          <p><Link className="exam-signin" href="/signin">Sign in to view followed exams</Link></p>
+        ) : null}
         {user && goalError ? (
           <div className="feed-message" role="alert">
             <p>{goalError}</p>
@@ -263,21 +333,21 @@ export default function ExamsPage() {
         {catalogueError ? (
           <div className="feed-message" role="alert">
             <p>{catalogueError}</p>
-            <button type="button" onClick={() => catalogue?.nextCursor
+            <button type="button" onClick={() => shownCatalogue?.nextCursor
               ? void loadMore()
               : setCatalogueRetry((value) => value + 1)}>Retry</button>
           </div>
         ) : null}
-        {!catalogueLoading && !catalogueError && catalogue?.items.length === 0 ? (
+        {!catalogueLoading && !catalogueError && shownCatalogue?.items.length === 0 ? (
           <div className="exam-empty">
-            <h2>{query ? "No matching exams" : "No reviewed exams published yet"}</h2>
-            <p>{query
-              ? "Try another search."
+            <h2>{query || country || status || following ? "No matching exams" : "No reviewed exams published yet"}</h2>
+            <p>{query || country || status || following
+              ? "Try different filters, or follow an available exam cycle."
               : "Exam tracks and cycles will appear after official sources have been reviewed."}</p>
           </div>
         ) : null}
         <div className="exam-list">
-          {catalogue?.items.map((track) => (
+          {shownCatalogue?.items.map((track) => (
             <article className="exam-card" key={track.id}>
               <p className="eyebrow">{track.authority} · {track.country}</p>
               <h2>{track.title}</h2>
@@ -390,7 +460,7 @@ export default function ExamsPage() {
             </article>
           ))}
         </div>
-        {catalogue?.nextCursor ? (
+        {shownCatalogue?.nextCursor ? (
           <button className="load-more" type="button" disabled={loadingMore} onClick={() => void loadMore()}>
             {loadingMore ? "Loading..." : "Load more exams"}
           </button>

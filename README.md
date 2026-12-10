@@ -123,6 +123,9 @@ The feed at `GET /v1/feed` returns public questions; signed-in users can filter
 all, unattempted, completed, or incorrect-first-answer questions and see their
 own saved results. The incorrect filter supports exam and topic selections; it
 does not yet offer revision attempts.
+The Exams page searches by exam or authority and filters by country code,
+reviewed cycle status, or followed cycles. Filtering happens before pagination;
+the followed-cycles catalogue requires sign-in and is private.
 The Topics page lets signed-in users follow and unfollow active social topics.
 The Following feed (`scope=following`) combines questions mapped to followed
 topics with public quizzes from followed creators, deduplicates by logical

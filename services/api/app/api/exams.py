@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import String, cast, or_, select
+from sqlalchemy import String, cast, exists, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -29,6 +29,10 @@ PUBLIC_CYCLE_STATUSES = (
     "ANNOUNCED", "APPLICATION_OPEN", "APPLICATION_CLOSED", "PREPARATION", "EXAM_NEAR",
     "POSTPONED", "CANCELLED", "EXAM_HELD", "ANSWER_KEY", "RESULT", "ARCHIVED", "PLANNED",
 )
+CycleStatus = Literal[
+    "PLANNED", "ANNOUNCED", "APPLICATION_OPEN", "APPLICATION_CLOSED", "PREPARATION",
+    "EXAM_NEAR", "POSTPONED", "CANCELLED", "EXAM_HELD", "ANSWER_KEY", "RESULT", "ARCHIVED",
+]
 
 
 class CycleResponse(BaseModel):
@@ -89,10 +93,7 @@ class AdminCycleResponse(BaseModel):
 
 
 class CycleNoticeUpdate(BaseModel):
-    status: Literal[
-        "PLANNED", "ANNOUNCED", "APPLICATION_OPEN", "APPLICATION_CLOSED", "PREPARATION",
-        "EXAM_NEAR", "POSTPONED", "CANCELLED", "EXAM_HELD", "ANSWER_KEY", "RESULT", "ARCHIVED",
-    ]
+    status: CycleStatus
     datePrecision: Literal["UNKNOWN", "DAY"]
     dateCertainty: Literal["UNKNOWN", "TENTATIVE", "CONFIRMED"]
     examStart: Optional[date] = None
@@ -191,11 +192,29 @@ def admin_cycle_response(cycle: ExamCycle, track: ExamTrack) -> AdminCycleRespon
     )
 
 
-def track_responses(session: Session, rows: list) -> list[TrackResponse]:
+def cycle_filter_conditions(
+    status: Optional[CycleStatus], followed_by: Optional[UUID]
+) -> list:
+    conditions = list(public_cycle_conditions())
+    if status is not None:
+        conditions.append(ExamCycle.status == status)
+    if followed_by is not None:
+        conditions.append(exists(select(UserExamGoal.id).where(
+            UserExamGoal.cycle_id == ExamCycle.id,
+            UserExamGoal.user_id == followed_by,
+            UserExamGoal.active.is_(True),
+        )))
+    return conditions
+
+
+def track_responses(
+    session: Session, rows: list, *,
+    status: Optional[CycleStatus] = None, followed_by: Optional[UUID] = None,
+) -> list[TrackResponse]:
     track_ids = [track.id for track, _ in rows]
     cycles = session.scalars(
         select(ExamCycle).where(
-            ExamCycle.track_id.in_(track_ids), *public_cycle_conditions()
+            ExamCycle.track_id.in_(track_ids), *cycle_filter_conditions(status, followed_by)
         ).order_by(ExamCycle.title, ExamCycle.id)
     ).all()
     current_versions = dict(session.execute(select(
@@ -232,38 +251,67 @@ def visible_cycle(session: Session, cycle_id: UUID) -> tuple[ExamCycle, ExamTrac
     return row[0], row[1]
 
 
+def exam_catalogue(
+    session: Session, q: Optional[str], country: Optional[str],
+    status: Optional[CycleStatus], cursor: Optional[str], limit: int,
+    followed_by: Optional[UUID] = None,
+) -> CatalogueResponse:
+    query = (
+        select(ExamTrack, ExamAuthority)
+        .join(ExamAuthority, ExamTrack.authority_id == ExamAuthority.id)
+        .where(*public_track_conditions())
+    )
+    if q and q.strip():
+        escaped = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
+        query = query.where(or_(
+            ExamTrack.title.ilike(pattern, escape="\\"),
+            ExamTrack.slug.ilike(pattern, escape="\\"),
+            cast(ExamTrack.aliases, String).ilike(pattern, escape="\\"),
+            ExamAuthority.name.ilike(pattern, escape="\\"),
+        ))
+    if country:
+        query = query.where(ExamAuthority.country == country.upper())
+    if status is not None or followed_by is not None:
+        query = query.where(exists(select(ExamCycle.id).where(
+            ExamCycle.track_id == ExamTrack.id, *cycle_filter_conditions(status, followed_by)
+        )))
+    if cursor:
+        query = query.where(ExamTrack.slug > cursor)
+    rows = session.execute(query.order_by(ExamTrack.slug).limit(limit + 1)).all()
+    page = rows[:limit]
+    return CatalogueResponse(
+        items=track_responses(session, page, status=status, followed_by=followed_by),
+        nextCursor=page[-1][0].slug if len(rows) > limit else None,
+    )
+
+
 @router.get("/exams", response_model=CatalogueResponse)
 def list_exams(
     q: Optional[str] = Query(default=None, max_length=100),
     country: Optional[str] = Query(default=None, min_length=2, max_length=2),
+    status: Optional[CycleStatus] = None,
     cursor: Optional[str] = Query(default=None, max_length=120),
     limit: int = Query(default=20, ge=1, le=50),
 ) -> CatalogueResponse:
     with Session(get_engine(settings.database_url)) as session:
-        query = (
-            select(ExamTrack, ExamAuthority)
-            .join(ExamAuthority, ExamTrack.authority_id == ExamAuthority.id)
-            .where(*public_track_conditions())
-        )
-        if q and q.strip():
-            escaped = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            pattern = f"%{escaped}%"
-            query = query.where(or_(
-                ExamTrack.title.ilike(pattern, escape="\\"),
-                ExamTrack.slug.ilike(pattern, escape="\\"),
-                cast(ExamTrack.aliases, String).ilike(pattern, escape="\\"),
-                ExamAuthority.name.ilike(pattern, escape="\\"),
-            ))
-        if country:
-            query = query.where(ExamAuthority.country == country.upper())
-        if cursor:
-            query = query.where(ExamTrack.slug > cursor)
-        rows = session.execute(query.order_by(ExamTrack.slug).limit(limit + 1)).all()
-        page = rows[:limit]
-        return CatalogueResponse(
-            items=track_responses(session, page),
-            nextCursor=page[-1][0].slug if len(rows) > limit else None,
-        )
+        return exam_catalogue(session, q, country, status, cursor, limit)
+
+
+@router.get("/me/exams", response_model=CatalogueResponse)
+def list_followed_exams(
+    response: Response,
+    q: Optional[str] = Query(default=None, max_length=100),
+    country: Optional[str] = Query(default=None, min_length=2, max_length=2),
+    status: Optional[CycleStatus] = None,
+    cursor: Optional[str] = Query(default=None, max_length=120),
+    limit: int = Query(default=20, ge=1, le=50),
+    firebase_user: dict = Depends(require_firebase_user),
+) -> CatalogueResponse:
+    response.headers["Cache-Control"] = "private, no-store"
+    with Session(get_engine(settings.database_url)) as session:
+        user = active_user(session, firebase_user)
+        return exam_catalogue(session, q, country, status, cursor, limit, followed_by=user.id)
 
 
 @router.get("/exams/{slug}", response_model=TrackResponse)

@@ -602,6 +602,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/exams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Followed Exams */
+        get: operations["list_followed_exams_v1_me_exams_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/exams/{cycle_id}/dashboard": {
         parameters: {
             query?: never;
@@ -2698,6 +2715,7 @@ export interface operations {
             query?: {
                 q?: string | null;
                 country?: string | null;
+                status?: ("PLANNED" | "ANNOUNCED" | "APPLICATION_OPEN" | "APPLICATION_CLOSED" | "PREPARATION" | "EXAM_NEAR" | "POSTPONED" | "CANCELLED" | "EXAM_HELD" | "ANSWER_KEY" | "RESULT" | "ARCHIVED") | null;
                 cursor?: string | null;
                 limit?: number;
             };
@@ -3297,6 +3315,43 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_followed_exams_v1_me_exams_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                country?: string | null;
+                status?: ("PLANNED" | "ANNOUNCED" | "APPLICATION_OPEN" | "APPLICATION_CLOSED" | "PREPARATION" | "EXAM_NEAR" | "POSTPONED" | "CANCELLED" | "EXAM_HELD" | "ANSWER_KEY" | "RESULT" | "ARCHIVED") | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogueResponse"];
+                };
             };
             /** @description Validation Error */
             422: {
