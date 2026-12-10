@@ -26,11 +26,20 @@ This is not a complete syllabus or question bank. Topic following, a
 topic-based Following feed, quiz likes, and private quiz bookmarks are available
 as an initial social slice. Spoiler-gated quiz discussions, one-level replies,
 community-guideline acceptance, reporting, blocking, and a moderator report
-queue API are also available as a local-preview slice. Creator following, comment
-rate limits, notices, editorial tools, consent, age eligibility, and cloud
-infrastructure are not yet implemented. In particular, the preview
+queue API are also available as a local-preview slice. Creator follows,
+reviewed notice history, and a basic question editorial workflow are
+implemented. Consent, age eligibility, production moderation operations, and
+cloud infrastructure are not yet implemented. In particular, the preview
 does not enforce the blueprint's terms and
 age-eligibility requirement and is not suitable for public release.
+
+Comment creation is limited to 10 per account in a rolling 10 minutes, and new
+reports to 10 per account in a rolling hour. Existing-report retries do not
+consume the report allowance. Limit responses include HTTP 429 and
+`Retry-After`; the web discussion shows the error. These preliminary
+account-based limits do not protect comment edits, other writes, or against
+multiple accounts. Comment creation is not idempotent: if its response is
+lost, check the discussion before retrying to avoid duplicate posts.
 
 Exam cycles also link to moderator-curated untimed practice series. A moderator
 can select reviewed, exam-mapped questions in order and publish a series from

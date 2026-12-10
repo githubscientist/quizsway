@@ -63,6 +63,8 @@ configure a production cloud deployment.
 - [x] Spoiler-safe discussion counts; comment bodies unlock after a graded
   attempt. Guidelines acceptance, plain-text comments, one reply level,
   author edit/delete, reporting, blocking, and moderator queue API exist.
+- [x] Preliminary per-account rolling limits for comment and report creation,
+  including retryable report receipts and concurrency checks on PostgreSQL.
 - [x] API regression coverage and web/API checks were run for these slices.
 
 ### Important current limits
@@ -217,8 +219,11 @@ interaction checks, report-resolution API, and creator draft/review screens.
   reasons, and audit moderator actions. The report queue can review/resolve
   reports and remove comments with a reason; assignment, audit history, broader
   actions, and non-moderator failure evidence remain.
-- [ ] Define and implement abuse quotas/rate limits for comment, report, and
-  other write endpoints, with safe retries and user-visible errors.
+- [~] Comment creation is capped at 10 per 10 minutes and new reports at 10
+  per hour, per account. Limits are serialized via the database and return a
+  user-visible 429 and `Retry-After`; report retries preserve their receipt.
+  Add idempotent comment creation, controls for comment edits and other writes,
+  coordinated multi-account abuse defenses, monitoring, and policy review.
 - [x] Add a first editorial slice: private single-choice drafts, creator
   submission with rights attestation/source details, moderator approval or
   reasoned rejection, immutable approved versions, and separately versioned

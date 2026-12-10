@@ -10,7 +10,7 @@ from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api import timed_mocks
+from app.api import comments, timed_mocks
 from app.api.feed import optional_firebase_user
 from app.config import settings
 from app.database import get_engine
@@ -419,6 +419,136 @@ def test_comment_reports_blocks_and_moderation(quiz_client, monkeypatch):
         report_record = session.query(ContentReport).one()
         assert report_record.target_snapshot == "First learner comment."
         assert session.get(QuizComment, first["id"]).status == "REMOVED"
+
+
+def test_comment_creation_limit_counts_deleted_comments_and_expires(quiz_client, monkeypatch):
+    client, quiz_id, version_id = quiz_client
+    monkeypatch.setattr(comments, "COMMENT_LIMIT", 2)
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json={
+        "questionVersionId": str(version_id), "optionId": "a",
+        "idempotencyKey": "comment-limit-test",
+    }).status_code == 200
+    assert client.post("/v1/me/community-guidelines/accept").status_code == 204
+    path = f"/v1/quizzes/{quiz_id}/comments"
+    first = client.post(path, json={"body": "One"})
+    assert first.status_code == 201
+    assert client.delete(f"/v1/comments/{first.json()['id']}").status_code == 204
+    assert client.post(path, json={"body": "Two"}).status_code == 201
+    limited = client.post(path, json={"body": "Three"})
+    assert limited.status_code == 429
+    assert 1 <= int(limited.headers["retry-after"]) <= 600
+    assert limited.headers["cache-control"] == "private, no-store"
+    assert "Too many comments" in limited.json()["detail"]
+    with Session(get_engine(settings.database_url)) as session:
+        for comment in session.scalars(select(QuizComment)).all():
+            comment.created_at = datetime.now(timezone.utc) - timedelta(minutes=11)
+        session.commit()
+    assert client.post(path, json={"body": "After expiry"}).status_code == 201
+
+
+def test_report_limit_preserves_retries_and_is_per_user(quiz_client, monkeypatch):
+    client, quiz_id, _ = quiz_client
+    monkeypatch.setattr(comments, "REPORT_LIMIT", 1)
+    with Session(get_engine(settings.database_url)) as session:
+        target = User(firebase_uid="target-user", handle_normalized="target-user", state="ACTIVE")
+        session.add(target)
+        session.commit()
+        target_id = target.id
+    quiz_report = {"targetType": "QUIZ", "targetId": str(quiz_id), "reason": "SPAM"}
+    user_report = {"targetType": "USER", "targetId": str(target_id), "reason": "ABUSE"}
+    first = client.post("/v1/reports", json=quiz_report)
+    assert first.status_code == 201
+    limited = client.post("/v1/reports", json=user_report)
+    assert limited.status_code == 429
+    assert 1 <= int(limited.headers["retry-after"]) <= 3600
+    assert client.post("/v1/reports", json=quiz_report).json()["id"] == first.json()["id"]
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "another-reporter"}
+    assert client.post("/v1/me/bootstrap").status_code == 200
+    assert client.post("/v1/reports", json=user_report).status_code == 201
+    app.dependency_overrides[require_firebase_user] = lambda: {"uid": "test-user"}
+    with Session(get_engine(settings.database_url)) as session:
+        report = session.get(ContentReport, uuid.UUID(first.json()["id"]))
+        report.created_at = datetime.now(timezone.utc) - timedelta(hours=2)
+        session.commit()
+    assert client.post("/v1/reports", json=user_report).status_code == 201
+
+
+def test_default_creation_limits_allow_ten_then_reject(quiz_client):
+    client, quiz_id, version_id = quiz_client
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json={
+        "questionVersionId": str(version_id), "optionId": "a",
+        "idempotencyKey": "default-creation-limits",
+    }).status_code == 200
+    assert client.post("/v1/me/community-guidelines/accept").status_code == 204
+    with Session(get_engine(settings.database_url)) as session:
+        targets = [
+            User(firebase_uid=f"target-{i}", handle_normalized=f"target-{i}", state="ACTIVE")
+            for i in range(11)
+        ]
+        session.add_all(targets)
+        session.commit()
+        target_ids = [str(target.id) for target in targets]
+    comment_path = f"/v1/quizzes/{quiz_id}/comments"
+    for i, target_id in enumerate(target_ids):
+        comment = client.post(comment_path, json={"body": f"Comment {i}"})
+        report = client.post("/v1/reports", json={
+            "targetType": "USER", "targetId": target_id, "reason": "SPAM",
+        })
+        expected = 201 if i < 10 else 429
+        assert comment.status_code == expected
+        assert report.status_code == expected
+
+
+def test_concurrent_comment_creations_respect_limit(quiz_client, monkeypatch):
+    client, quiz_id, version_id = quiz_client
+    monkeypatch.setattr(comments, "COMMENT_LIMIT", 1)
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json={
+        "questionVersionId": str(version_id), "optionId": "a",
+        "idempotencyKey": "concurrent-comment-limit",
+    }).status_code == 200
+    assert client.post("/v1/me/community-guidelines/accept").status_code == 204
+    barrier = Barrier(2)
+
+    def submit(index):
+        barrier.wait()
+        return client.post(f"/v1/quizzes/{quiz_id}/comments", json={"body": f"Comment {index}"})
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = list(executor.map(submit, range(2)))
+    assert sorted(response.status_code for response in responses) == [201, 429]
+    with Session(get_engine(settings.database_url)) as session:
+        assert session.query(QuizComment).count() == 1
+
+
+def test_concurrent_report_creations_respect_limit(quiz_client, monkeypatch):
+    client, quiz_id, _ = quiz_client
+    monkeypatch.setattr(comments, "REPORT_LIMIT", 1)
+    with Session(get_engine(settings.database_url)) as session:
+        target = User(firebase_uid="target-user", handle_normalized="target-user", state="ACTIVE")
+        session.add(target)
+        session.commit()
+        target_id = target.id
+    payloads = [
+        {"targetType": "QUIZ", "targetId": str(quiz_id), "reason": "SPAM"},
+        {"targetType": "USER", "targetId": str(target_id), "reason": "ABUSE"},
+    ]
+    barrier = Barrier(2)
+
+    def submit(payload):
+        barrier.wait()
+        return client.post("/v1/reports", json=payload)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = list(executor.map(submit, payloads))
+    assert sorted(response.status_code for response in responses) == [201, 429]
+    successful_index = next(
+        i for i, response in enumerate(responses) if response.status_code == 201
+    )
+    assert client.post("/v1/reports", json=payloads[successful_index]).json() == (
+        responses[successful_index].json()
+    )
+    with Session(get_engine(settings.database_url)) as session:
+        assert session.query(ContentReport).count() == 1
 
 
 def test_attempt_persists_and_retries_are_safe(quiz_client):

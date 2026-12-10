@@ -1,10 +1,11 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from math import ceil
 from typing import Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, exists, func, select
+from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -24,6 +25,11 @@ from app.models import (
 from app.safety import block_relationship, ensure_users_not_blocked
 
 router = APIRouter(tags=["comments and safety"])
+
+COMMENT_LIMIT = 10
+COMMENT_WINDOW = timedelta(minutes=10)
+REPORT_LIMIT = 10
+REPORT_WINDOW = timedelta(hours=1)
 
 
 class CommentCreate(BaseModel):
@@ -96,6 +102,57 @@ def require_guidelines_accepted(user: User) -> None:
     if user.community_guidelines_version != GUIDELINES_VERSION:
         raise HTTPException(
             status_code=403, detail="accept the current community guidelines to comment"
+        )
+
+
+def lock_active_user(session: Session, user_id: UUID) -> None:
+    # Serialize quota checks and inserts per account; SQLite ignores FOR UPDATE.
+    if session.get_bind().dialect.name == "sqlite":
+        result = session.execute(
+            update(User).where(User.id == user_id, User.state == "ACTIVE").values(state=User.state)
+        )
+        active = result.rowcount == 1
+    else:
+        active = session.scalar(
+            select(User.id).where(User.id == user_id, User.state == "ACTIVE").with_for_update()
+        ) is not None
+    if not active:
+        raise HTTPException(status_code=403, detail="account is not active")
+
+
+def rate_limit_time(session: Session) -> datetime:
+    clock = (
+        func.clock_timestamp()
+        if session.get_bind().dialect.name == "postgresql"
+        else func.current_timestamp()
+    )
+    now = session.scalar(select(clock))
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    return now
+
+
+def enforce_creation_limit(
+    session: Session, user_id: UUID, kind: Literal["comments", "reports"], now: datetime
+) -> None:
+    model = QuizComment if kind == "comments" else ContentReport
+    owner = QuizComment.author_id if kind == "comments" else ContentReport.reporter_id
+    limit, window = (
+        (COMMENT_LIMIT, COMMENT_WINDOW) if kind == "comments" else (REPORT_LIMIT, REPORT_WINDOW)
+    )
+    created = session.scalars(
+        select(model.created_at).where(owner == user_id, model.created_at > now - window)
+        .order_by(model.created_at).limit(limit)
+    ).all()
+    if len(created) >= limit:
+        oldest = created[0]
+        if oldest.tzinfo is None:
+            oldest = oldest.replace(tzinfo=timezone.utc)
+        retry_after = max(1, ceil((oldest + window - now).total_seconds()))
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many {kind}. Please try again later.",
+            headers={"Retry-After": str(retry_after), "Cache-Control": "private, no-store"},
         )
 
 
@@ -176,7 +233,11 @@ def list_comments(
 
 
 @router.post(
-    "/quizzes/{quiz_id}/comments", response_model=CommentResponse, status_code=201
+    "/quizzes/{quiz_id}/comments", response_model=CommentResponse, status_code=201,
+    responses={429: {
+        "description": "Comment creation limit reached",
+        "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds"}},
+    }},
 )
 def create_comment(
     quiz_id: UUID,
@@ -201,12 +262,16 @@ def create_comment(
             if parent.parent_id is not None:
                 raise HTTPException(status_code=422, detail="replies cannot have replies")
             ensure_users_not_blocked(session, user.id, parent.author_id)
+        lock_active_user(session, user.id)
+        now = rate_limit_time(session)
+        enforce_creation_limit(session, user.id, "comments", now)
         comment = QuizComment(
             quiz_id=quiz_id,
             author_id=user.id,
             parent_id=request.parentId,
             body=body,
             status="VISIBLE",
+            created_at=now,
         )
         session.add(comment)
         session.commit()
@@ -317,7 +382,13 @@ def unblock_user(
     return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
 
 
-@router.post("/reports", response_model=ReportReceipt, status_code=201)
+@router.post(
+    "/reports", response_model=ReportReceipt, status_code=201,
+    responses={429: {
+        "description": "Report creation limit reached",
+        "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds"}},
+    }},
+)
 def report_content(
     request: ReportCreate,
     response: Response,
@@ -355,12 +426,15 @@ def report_content(
                 raise HTTPException(status_code=404, detail="user not found")
             normalized_target_id = str(target_id)
 
+        lock_active_user(session, reporter.id)
         report = session.scalar(select(ContentReport).where(
             ContentReport.reporter_id == reporter.id,
             ContentReport.target_type == request.targetType,
             ContentReport.target_id == normalized_target_id,
         ))
         if report is None:
+            now = rate_limit_time(session)
+            enforce_creation_limit(session, reporter.id, "reports", now)
             report = ContentReport(
                 reporter_id=reporter.id,
                 target_type=request.targetType,
@@ -369,6 +443,7 @@ def report_content(
                 reason=request.reason,
                 details=request.details.strip() if request.details else None,
                 status="OPEN",
+                created_at=now,
             )
             session.add(report)
             try:

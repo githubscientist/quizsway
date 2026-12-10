@@ -5836,6 +5836,17 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "Comment creation limit reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "summary": "Create Comment",
@@ -6054,6 +6065,17 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "Report creation limit reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "summary": "Report Content",
