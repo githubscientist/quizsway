@@ -258,6 +258,7 @@ class QuizComment(Base):
     )
     idempotency_key: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True))
     request_hash: Mapped[Optional[str]] = mapped_column(String(64))
+    edit_revision: Mapped[int] = mapped_column(Integer, nullable=False, server_default=sa_text("0"))
     body: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="VISIBLE")
     removal_reason: Mapped[Optional[str]] = mapped_column(String(240))

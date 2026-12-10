@@ -44,6 +44,7 @@ class CommentCreate(BaseModel):
 
 class CommentEditRequest(BaseModel):
     body: str = Field(min_length=1, max_length=1000)
+    expectedRevision: Optional[int] = Field(default=None, ge=0)
 
 
 class CommentResponse(BaseModel):
@@ -54,6 +55,7 @@ class CommentResponse(BaseModel):
     parentId: Optional[int]
     body: Optional[str]
     status: str
+    editRevision: int
 
 
 class CommentListResponse(BaseModel):
@@ -185,6 +187,7 @@ def comment_response(comment: QuizComment) -> CommentResponse:
         parentId=comment.parent_id,
         body=comment.body if comment.status == "VISIBLE" else None,
         status=comment.status,
+        editRevision=comment.edit_revision,
     )
 
 
@@ -330,10 +333,13 @@ def create_comment(
 
 @router.patch(
     "/comments/{comment_id}", response_model=CommentResponse,
-    responses={429: {
-        "description": "Comment edit limit reached",
-        "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds"}},
-    }},
+    responses={
+        409: {"description": "Comment changed since the requested revision"},
+        429: {
+            "description": "Comment edit limit reached",
+            "headers": {"Retry-After": {"schema": {"type": "integer"}, "description": "Seconds"}},
+        },
+    },
 )
 def edit_comment(
     comment_id: int,
@@ -363,6 +369,16 @@ def edit_comment(
             raise HTTPException(status_code=404, detail="comment not found")
         if comment.author_id != user.id:
             raise HTTPException(status_code=403, detail="only the author can edit this comment")
+        if (
+            request.expectedRevision is not None
+            and request.expectedRevision != comment.edit_revision
+        ):
+            if request.expectedRevision + 1 == comment.edit_revision and comment.body == body:
+                return comment_response(comment)
+            raise HTTPException(
+                status_code=409, detail="Comment changed since you started editing.",
+                headers={"Cache-Control": "private, no-store"},
+            )
         if comment.body == body:
             return comment_response(comment)
         now = rate_limit_time(session)
@@ -371,6 +387,7 @@ def edit_comment(
             comment_id=comment.id, editor_id=user.id, previous_body=comment.body, created_at=now,
         ))
         comment.body = body
+        comment.edit_revision += 1
         comment.updated_at = now
         session.commit()
         session.refresh(comment)

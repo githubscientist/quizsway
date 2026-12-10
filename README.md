@@ -38,9 +38,13 @@ Comment creation and edits are each limited to 10 per account in a rolling
 matches the current comment text and existing-report retries do not consume
 another quota slot. Limit responses include HTTP 429 and `Retry-After`; the
 web discussion shows the error. These preliminary account-based limits do not
-protect other writes or against multiple accounts. An edit retry after a later
-different edit can overwrite that newer text; versioned edit conflict handling
-is not implemented. Comment creation accepts an optional UUID `idempotencyKey`:
+protect other writes or against multiple accounts. Comment responses include an
+`editRevision`; the web app sends it as `expectedRevision` when editing and
+preserves the draft if a stale edit returns 409. A retry of the immediately
+preceding successful edit is safe if the text still matches. For compatibility,
+API clients that omit `expectedRevision` remain last-write-wins; they must
+adopt revisions for conflict protection. Deploy the migration and API before
+the updated web app. Comment creation accepts an optional UUID `idempotencyKey`:
 the same account and request return the existing visible comment with HTTP 200
 without using another quota slot; changed requests and removed comments return
 409. The API retains a request fingerprint until the comment is deleted or

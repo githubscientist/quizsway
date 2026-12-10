@@ -61,7 +61,7 @@ def test_autogenerate_only_ignores_unique_enforced_by_existing_primary_key(
     engine.dispose()
 
 
-def test_comment_idempotency_migration_preserves_existing_comments(tmp_path, monkeypatch):
+def test_comment_migrations_preserve_existing_comments(tmp_path, monkeypatch):
     database_url = f"sqlite:///{tmp_path / 'migration.db'}"
     monkeypatch.setattr(settings, "database_url", database_url)
     api_dir = Path(__file__).resolve().parents[1]
@@ -93,13 +93,30 @@ def test_comment_idempotency_migration_preserves_existing_comments(tmp_path, mon
             id=2, quiz_id=quiz_id.hex, author_id=user_id.hex, parent_id=1,
             body="Existing reply", status="VISIBLE",
         ))
+    command.upgrade(config, "0016_comment_idempotency")
+    migrated = Table("quiz_comments", MetaData(), autoload_with=engine)
+    with engine.begin() as connection:
+        rows = connection.execute(
+            select(migrated.c.id, migrated.c.parent_id, migrated.c.body,
+                   migrated.c.idempotency_key, migrated.c.request_hash).order_by(migrated.c.id)
+        ).all()
+        connection.execute(
+            migrated.update().where(migrated.c.id == 1).values(
+                idempotency_key="a" * 32, request_hash="b" * 64
+            )
+        )
+    assert rows == [(1, None, "Existing", None, None), (2, 1, "Existing reply", None, None)]
     command.upgrade(config, "head")
     command.check(config)
     migrated = Table("quiz_comments", MetaData(), autoload_with=engine)
     with engine.connect() as connection:
         rows = connection.execute(
             select(migrated.c.id, migrated.c.parent_id, migrated.c.body,
-                   migrated.c.idempotency_key, migrated.c.request_hash).order_by(migrated.c.id)
+                   migrated.c.idempotency_key, migrated.c.request_hash,
+                   migrated.c.edit_revision).order_by(migrated.c.id)
         ).all()
-    assert rows == [(1, None, "Existing", None, None), (2, 1, "Existing reply", None, None)]
+    assert rows == [
+        (1, None, "Existing", "a" * 32, "b" * 64, 0),
+        (2, 1, "Existing reply", None, None, 0),
+    ]
     engine.dispose()

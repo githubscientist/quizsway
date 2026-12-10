@@ -474,6 +474,18 @@
             "minLength": 1,
             "title": "Body",
             "type": "string"
+          },
+          "expectedRevision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expectedrevision"
           }
         },
         "required": [
@@ -547,6 +559,10 @@
             ],
             "title": "Body"
           },
+          "editRevision": {
+            "title": "Editrevision",
+            "type": "integer"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -579,7 +595,8 @@
           "authorLabel",
           "parentId",
           "body",
-          "status"
+          "status",
+          "editRevision"
         ],
         "title": "CommentResponse",
         "type": "object"
@@ -3687,6 +3704,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "Comment changed since the requested revision"
           },
           "422": {
             "content": {

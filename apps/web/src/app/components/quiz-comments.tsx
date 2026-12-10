@@ -14,6 +14,7 @@ type QuizComment = {
   parentId: number | null;
   body: string | null;
   status: string;
+  editRevision: number;
 };
 
 type CommentPage = { items: QuizComment[]; nextCursor: string | null };
@@ -326,12 +327,21 @@ export function QuizComments({
     if (!editing || !API_BASE_URL) return;
     setBusyAction(`edit-${editing.id}`);
     setActionError("");
+    setNotice("");
     try {
+      if (!Number.isSafeInteger(editing.editRevision) || editing.editRevision < 0) {
+        throw new Error("Cannot safely edit this comment. Reload after the service is updated.");
+      }
       const response = await fetch(`${API_BASE_URL}/comments/${editing.id}`, {
         method: "PATCH",
         headers: await authHeaders(true),
-        body: JSON.stringify({ body: editDraft }),
+        body: JSON.stringify({ body: editDraft, expectedRevision: editing.editRevision }),
       });
+      if (response.status === 409) {
+        throw new Error(
+          "This comment changed elsewhere. Copy your changes, then reload to review the latest version.",
+        );
+      }
       if (!response.ok) throw new Error(await responseError(response, "Could not update your comment."));
       const updated = (await response.json()) as QuizComment;
       setComments((previous) => previous.map((item) => item.id === updated.id ? updated : item));

@@ -1122,6 +1122,8 @@ export interface components {
         CommentEditRequest: {
             /** Body */
             body: string;
+            /** Expectedrevision */
+            expectedRevision?: number | null;
         };
         /** CommentListResponse */
         CommentListResponse: {
@@ -1146,6 +1148,8 @@ export interface components {
             authorLabel: string;
             /** Body */
             body: string | null;
+            /** Editrevision */
+            editRevision: number;
             /** Id */
             id: number;
             /** Parentid */
@@ -2429,6 +2433,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CommentResponse"];
                 };
+            };
+            /** @description Comment changed since the requested revision */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

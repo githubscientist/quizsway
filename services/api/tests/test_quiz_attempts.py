@@ -334,6 +334,7 @@ def test_comments_require_attempt_and_guidelines_and_keep_one_reply_level(quiz_c
     })
     assert edited.status_code == 200
     assert edited.json()["body"] == "Updated comment."
+    assert edited.json()["editRevision"] == 1
     assert client.delete(f"/v1/comments/{reply.json()['id']}").status_code == 204
     comments = client.get(f"/v1/quizzes/{quiz_id}/comments").json()["items"]
     deleted_reply = next(item for item in comments if item["id"] == reply.json()["id"])
@@ -563,6 +564,78 @@ def test_comment_edit_waiting_for_moderation_cannot_edit_removed_comment(quiz_cl
     with Session(engine) as session:
         assert session.get(QuizComment, comment_id).body == "Original"
         assert session.query(QuizCommentEdit).count() == 0
+
+
+def test_comment_edit_revision_conflicts_and_safe_retries(quiz_client, monkeypatch):
+    client, quiz_id, version_id = quiz_client
+    monkeypatch.setattr(comments, "COMMENT_EDIT_LIMIT", 1)
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json={
+        "questionVersionId": str(version_id), "optionId": "a",
+        "idempotencyKey": "comment-revision-test",
+    }).status_code == 200
+    assert client.post("/v1/me/community-guidelines/accept").status_code == 204
+    created = client.post(f"/v1/quizzes/{quiz_id}/comments", json={"body": "Original"}).json()
+    assert created["editRevision"] == 0
+    path = f"/v1/comments/{created['id']}"
+    payload = {"body": "New text", "expectedRevision": 0}
+    edited = client.patch(path, json=payload)
+    assert edited.status_code == 200
+    assert edited.json()["editRevision"] == 1
+    replay = client.patch(path, json=payload)
+    assert replay.status_code == 200
+    assert replay.json() == edited.json()
+    conflict = client.patch(path, json={"body": "Stale edit", "expectedRevision": 0})
+    assert conflict.status_code == 409
+    assert conflict.headers["cache-control"] == "private, no-store"
+    assert client.patch(path, json={"body": "New text", "expectedRevision": 2}).status_code == 409
+    assert client.patch(path, json={"body": "New text", "expectedRevision": -1}).status_code == 422
+    assert client.patch(path, json={"body": "Next", "expectedRevision": 1}).status_code == 429
+    with Session(get_engine(settings.database_url)) as session:
+        history = session.scalars(select(QuizCommentEdit)).all()
+        assert len(history) == 1
+        assert history[0].previous_body == "Original"
+    listed = client.get(f"/v1/quizzes/{quiz_id}/comments").json()["items"][0]
+    assert listed["body"] == "New text"
+    assert listed["editRevision"] == 1
+    monkeypatch.setattr(comments, "COMMENT_EDIT_LIMIT", 4)
+    assert client.patch(path, json={"body": "Later", "expectedRevision": 1}).json()[
+        "editRevision"
+    ] == 2
+    assert client.patch(path, json={"body": "New text", "expectedRevision": 2}).json()[
+        "editRevision"
+    ] == 3
+    assert client.patch(path, json=payload).status_code == 409
+    legacy = client.patch(path, json={"body": "Legacy edit"})
+    assert legacy.status_code == 200
+    assert legacy.json()["editRevision"] == 4
+
+
+def test_concurrent_versioned_comment_edits_reject_stale_write(quiz_client):
+    client, quiz_id, version_id = quiz_client
+    assert client.post(f"/v1/quizzes/{quiz_id}/attempt", json={
+        "questionVersionId": str(version_id), "optionId": "a",
+        "idempotencyKey": "concurrent-comment-revision",
+    }).status_code == 200
+    assert client.post("/v1/me/community-guidelines/accept").status_code == 204
+    created = client.post(f"/v1/quizzes/{quiz_id}/comments", json={"body": "Original"}).json()
+    barrier = Barrier(2)
+
+    def edit(index):
+        barrier.wait()
+        return client.patch(f"/v1/comments/{created['id']}", json={
+            "body": f"Edit {index}", "expectedRevision": created["editRevision"],
+        })
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = list(executor.map(edit, range(2)))
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    successful = next(response for response in responses if response.status_code == 200)
+    assert successful.json()["editRevision"] == 1
+    with Session(get_engine(settings.database_url)) as session:
+        comment = session.get(QuizComment, created["id"])
+        assert comment.body == successful.json()["body"]
+        assert comment.edit_revision == 1
+        assert session.query(QuizCommentEdit).count() == 1
 
 
 def test_comment_retries_are_safe_at_limit_and_after_edit_or_deletion(quiz_client, monkeypatch):
