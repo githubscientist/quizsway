@@ -16,10 +16,11 @@ of completed work, remaining milestones, and acceptance tests.
 
 The web preview supports sign-in, sign-out, a database-backed sample-question
 feed, saved first attempts, and a private first-attempt summary. The mobile
-app is a static shell. The exam catalogue and private follow/unfollow goals have
-been started, with two selected pilot tracks. The current local database has
-reviewed TNPSC Group IV 2027 and UGC NET December 2026 English cycles; the
-TNPSC examination date is tentative.
+app now loads the answer-safe public quiz feed with refresh and pagination;
+mobile sign-in and answer submission remain pending. The exam catalogue and
+private follow/unfollow goals have been started, with two selected pilot tracks.
+The current local database has reviewed TNPSC Group IV 2027 and UGC NET December
+2026 English cycles; the TNPSC examination date is tentative.
 Exam-filtered practice now has a reviewed, two-topic pilot for percentages and
 number series, with two original questions shared across the two cycles.
 This is not a complete syllabus or question bank. Topic following, a
@@ -97,6 +98,12 @@ Requirements: Node.js 24, Python 3.9+, `uv`, and Docker Compose.
    npm run dev:web
    ```
 5. Start the Expo app with `npm run dev:mobile`.
+
+Set `EXPO_PUBLIC_API_BASE_URL` in `apps/mobile/.env.local` to the API's `/v1`
+base URL before starting Expo. Use `http://localhost:8000/v1` for the iOS
+simulator, `http://10.0.2.2:8000/v1` for the Android emulator, or the
+development computer's LAN IP for a physical device. This public URL is not a
+secret.
 
 Compose defaults to the Firebase Auth emulator. If the web app uses a real
 Firebase project instead, run the API without `FIREBASE_AUTH_EMULATOR_HOST`

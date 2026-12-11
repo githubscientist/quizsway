@@ -90,8 +90,9 @@ configure a production cloud deployment.
 - [~] Reporting/blocking has API and learner UI support, and a moderator report
   queue can resolve reports/remove comments. Audit history, assignment,
   appeals, broader moderation actions, and staffed operations remain.
-- [~] The mobile app is a static preview and cannot yet sign in, fetch the
-  shared feed, submit answers, or use social features.
+- [~] The mobile app fetches the shared answer-safe quiz feed with refresh,
+  pagination, and loading/error/empty states. It cannot yet sign in, submit
+  answers, or use social features.
 - [ ] No production hosting, recurring database backup/PITR, public launch,
   account deletion/export workflow, full editorial CMS, or release approval
   has been completed.
