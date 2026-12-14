@@ -111,11 +111,16 @@ async function fetchFeedPage(
   return await response.json() as FeedResponse;
 }
 
-async function prepareCommentRetry(userId: string, quizId: string, body: string) {
+async function prepareCommentRetry(
+  userId: string,
+  quizId: string,
+  parentId: number | null,
+  body: string,
+) {
   const storageKey = `quizsway:pending-comment:${userId}:${quizId}`;
   const fingerprint = async (key: string) => Crypto.digestStringAsync(
     Crypto.CryptoDigestAlgorithm.SHA256,
-    JSON.stringify([key, quizId, null, body]),
+    JSON.stringify([key, quizId, parentId, body]),
   );
   const saved = await AsyncStorage.getItem(storageKey);
   if (saved !== null) {
@@ -500,6 +505,12 @@ const styles = StyleSheet.create({
       fontSize: 12,
       fontWeight: "700",
     },
+    replyingTo: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+    },
     commentInput: {
       minHeight: 82,
       padding: 10,
@@ -553,6 +564,10 @@ const styles = StyleSheet.create({
       color: "#42463d",
       fontSize: 12,
       lineHeight: 18,
+    },
+    replyButton: {
+      alignSelf: "flex-start",
+      paddingTop: 4,
     },
     loadCommentsButton: {
       minHeight: 40,
@@ -783,6 +798,7 @@ function QuizDiscussion({
   const [guidelinesRetry, setGuidelinesRetry] = useState(0);
   const [acceptingGuidelines, setAcceptingGuidelines] = useState(false);
   const [draft, setDraft] = useState("");
+  const [replyTo, setReplyTo] = useState<QuizComment | null>(null);
   const [posting, setPosting] = useState(false);
   const [postError, setPostError] = useState("");
   const [notice, setNotice] = useState("");
@@ -934,7 +950,10 @@ function QuizDiscussion({
     setPostError("");
     setNotice("");
     try {
-      const { key, storageKey } = await prepareCommentRetry(uid, item.quiz.id, body);
+      const parentId = replyTo?.id ?? null;
+      const { key, storageKey } = await prepareCommentRetry(
+        uid, item.quiz.id, parentId, body,
+      );
       const token = await user.getIdToken();
       const response = await fetch(`${API_BASE_URL}/quizzes/${item.quiz.id}/comments`, {
         method: "POST",
@@ -942,7 +961,11 @@ function QuizDiscussion({
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ body, idempotencyKey: key }),
+        body: JSON.stringify({
+          body,
+          ...(parentId !== null ? { parentId } : {}),
+          idempotencyKey: key,
+        }),
       });
       if (!response.ok) {
         if (response.status === 409) {
@@ -958,6 +981,7 @@ function QuizDiscussion({
       const comment = await response.json() as QuizComment;
       if (!mounted.current || activeUserId.current !== uid) return;
       setDraft("");
+      setReplyTo(null);
       setComments((previous) => previous.some((existing) => existing.id === comment.id)
         ? previous
         : [...previous, comment]);
@@ -1082,9 +1106,20 @@ function QuizDiscussion({
               ) : null}
               {guidelinesAccepted ? (
                 <View style={styles.commentForm}>
-                  <Text style={styles.commentLabel}>Your comment</Text>
+                  {replyTo ? (
+                    <View style={styles.replyingTo}>
+                      <Text style={styles.commentLabel}>Replying to {replyTo.authorLabel}</Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={posting}
+                        onPress={() => setReplyTo(null)}
+                      >
+                        <Text style={styles.secondaryText}>Cancel</Text>
+                      </Pressable>
+                    </View>
+                  ) : <Text style={styles.commentLabel}>Your comment</Text>}
                   <TextInput
-                    accessibilityLabel="Your comment"
+                    accessibilityLabel={replyTo ? `Reply to ${replyTo.authorLabel}` : "Your comment"}
                     editable={!posting}
                     maxLength={1000}
                     multiline
@@ -1102,7 +1137,9 @@ function QuizDiscussion({
                       onPress={() => void postComment()}
                       style={[styles.postButton, posting || !draft.trim() ? styles.disabledButton : null]}
                     >
-                      <Text style={styles.retryText}>{posting ? "Posting..." : "Post comment"}</Text>
+                      <Text style={styles.retryText}>
+                        {posting ? "Posting..." : replyTo ? "Post reply" : "Post comment"}
+                      </Text>
                     </Pressable>
                   </View>
                   {postError ? <Text style={styles.cardError}>{postError}</Text> : null}
@@ -1154,6 +1191,15 @@ function QuizDiscussion({
                   <Text style={styles.commentBody}>
                     {comment.body ?? "This comment is unavailable."}
                   </Text>
+                  {comment.parentId === null && guidelinesAccepted ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setReplyTo(comment)}
+                      style={styles.replyButton}
+                    >
+                      <Text style={styles.secondaryText}>Reply</Text>
+                    </Pressable>
+                  ) : null}
                 </View>
               ))}
               {nextCursor ? (
