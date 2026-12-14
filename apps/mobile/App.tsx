@@ -33,6 +33,10 @@ type FeedResponse =
   ApiPaths["/v1/feed"]["get"]["responses"][200]["content"]["application/json"];
 type FeedItem = FeedResponse["items"][number];
 type Attempt = NonNullable<FeedItem["attempt"]>;
+type LikeResponse =
+  ApiPaths["/v1/quizzes/{quiz_id}/like"]["put"]["responses"][200]["content"]["application/json"];
+type BookmarkResponse =
+  ApiPaths["/v1/quizzes/{quiz_id}/bookmark"]["put"]["responses"][200]["content"]["application/json"];
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL?.replace(/\/+$/, "");
 const FIREBASE_CONFIG = {
@@ -374,6 +378,33 @@ const styles = StyleSheet.create({
       gap: 8,
       marginTop: 10,
     },
+    actions: {
+      flexDirection: "row",
+      gap: 8,
+      marginTop: 14,
+    },
+    actionButton: {
+      minHeight: 40,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 13,
+      borderWidth: 1,
+      borderColor: "#e5e6dc",
+      borderRadius: 10,
+      backgroundColor: "#ffffff",
+    },
+    actionSelected: {
+      borderColor: "#c5d66e",
+      backgroundColor: "#f3f8dc",
+    },
+    actionText: {
+      color: "#59632c",
+      fontSize: 11,
+      fontWeight: "700",
+    },
+    actionTextSelected: {
+      color: "#35401c",
+    },
     author: {
       color: "#777b70",
       fontSize: 11,
@@ -447,15 +478,31 @@ function QuizCard({
   user,
   accountReady,
   busy,
+  likeBusy,
+  bookmarkBusy,
+  likeActionDisabled,
+  bookmarkActionDisabled,
   onSubmit,
+  onToggleLike,
+  onToggleBookmark,
   error,
+  likeError,
+  bookmarkError,
 }: {
   item: FeedItem;
   user: User | null;
   accountReady: boolean;
   busy: boolean;
+  likeBusy: boolean;
+  bookmarkBusy: boolean;
+  likeActionDisabled: boolean;
+  bookmarkActionDisabled: boolean;
   onSubmit: (optionId: string) => void;
+  onToggleLike: () => void;
+  onToggleBookmark: () => void;
   error: string;
+  likeError: string;
+  bookmarkError: string;
 }) {
   const attempt = item.attempt;
   return (
@@ -506,6 +553,39 @@ function QuizCard({
         </View>
       ) : null}
       {error ? <Text style={styles.cardError}>{error}</Text> : null}
+      <View style={styles.actions}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{
+            selected: item.likedByMe,
+            disabled: !user || !accountReady || likeActionDisabled,
+          }}
+          disabled={!user || !accountReady || likeActionDisabled}
+          onPress={onToggleLike}
+          style={[styles.actionButton, item.likedByMe ? styles.actionSelected : null]}
+        >
+          <Text style={[styles.actionText, item.likedByMe ? styles.actionTextSelected : null]}>
+            {likeBusy ? "Saving..." : item.likedByMe ? "Liked" : "Like"} · {item.likeCount}
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{
+            selected: item.bookmarkedByMe,
+            disabled: !user || !accountReady || bookmarkActionDisabled,
+          }}
+          disabled={!user || !accountReady || bookmarkActionDisabled}
+          onPress={onToggleBookmark}
+          style={[styles.actionButton, item.bookmarkedByMe ? styles.actionSelected : null]}
+        >
+          <Text style={[styles.actionText, item.bookmarkedByMe ? styles.actionTextSelected : null]}>
+            {bookmarkBusy ? "Saving..." : item.bookmarkedByMe ? "Saved" : "Save"}
+          </Text>
+        </Pressable>
+      </View>
+      {!user ? <Text style={styles.emptyHint}>Sign in to like or save this quiz.</Text> : null}
+      {likeError ? <Text style={styles.cardError}>{likeError}</Text> : null}
+      {bookmarkError ? <Text style={styles.cardError}>{bookmarkError}</Text> : null}
       <View style={styles.cardFooter}>
         <Text style={styles.author}>{item.quiz.authorLabel ?? "Social Quiz"}</Text>
         <Text style={styles.engagement}>
@@ -533,6 +613,10 @@ export default function App() {
   const [accountRetry, setAccountRetry] = useState(0);
   const [busyQuizId, setBusyQuizId] = useState<string | null>(null);
   const [quizErrors, setQuizErrors] = useState<Record<string, string>>({});
+  const [likeBusyId, setLikeBusyId] = useState<string | null>(null);
+  const [bookmarkBusyId, setBookmarkBusyId] = useState<string | null>(null);
+  const [likeErrors, setLikeErrors] = useState<Record<string, string>>({});
+  const [bookmarkErrors, setBookmarkErrors] = useState<Record<string, string>>({});
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [createMode, setCreateMode] = useState(false);
@@ -553,6 +637,10 @@ export default function App() {
         setItems([]);
         setNextCursor(null);
         setQuizErrors({});
+        setLikeErrors({});
+        setBookmarkErrors({});
+        setLikeBusyId(null);
+        setBookmarkBusyId(null);
         requestKeys.current = {};
       }
       setUser(nextUser);
@@ -672,6 +760,70 @@ export default function App() {
     }
   }
 
+  async function toggleLike(item: FeedItem) {
+    if (!user || !API_BASE_URL || !accountReady || likeBusyId) return;
+    const uid = user.uid;
+    setLikeBusyId(item.quiz.id);
+    setLikeErrors((previous) => ({ ...previous, [item.quiz.id]: "" }));
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`${API_BASE_URL}/quizzes/${item.quiz.id}/like`, {
+        method: item.likedByMe ? "DELETE" : "PUT",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error("Could not update your like. Please retry.");
+      const state = await response.json() as LikeResponse;
+      if (activeUserId.current !== uid) return;
+      setItems((previous) => previous.map((current) =>
+        current.quiz.id === item.quiz.id
+          ? { ...current, likedByMe: state.liked, likeCount: state.likeCount }
+          : current,
+      ));
+    } catch (caught) {
+      if (activeUserId.current === uid) {
+        setLikeErrors((previous) => ({
+          ...previous,
+          [item.quiz.id]: caught instanceof Error ? caught.message : "Could not update your like.",
+        }));
+      }
+    } finally {
+      if (activeUserId.current === uid) setLikeBusyId(null);
+    }
+  }
+
+  async function toggleBookmark(item: FeedItem) {
+    if (!user || !API_BASE_URL || !accountReady || bookmarkBusyId) return;
+    const uid = user.uid;
+    setBookmarkBusyId(item.quiz.id);
+    setBookmarkErrors((previous) => ({ ...previous, [item.quiz.id]: "" }));
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`${API_BASE_URL}/quizzes/${item.quiz.id}/bookmark`, {
+        method: item.bookmarkedByMe ? "DELETE" : "PUT",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error("Could not update your saved quizzes. Please retry.");
+      const state = await response.json() as BookmarkResponse;
+      if (activeUserId.current !== uid) return;
+      setItems((previous) => previous.map((current) =>
+        current.quiz.id === item.quiz.id
+          ? { ...current, bookmarkedByMe: state.bookmarked }
+          : current,
+      ));
+    } catch (caught) {
+      if (activeUserId.current === uid) {
+        setBookmarkErrors((previous) => ({
+          ...previous,
+          [item.quiz.id]: caught instanceof Error
+            ? caught.message
+            : "Could not update your saved quizzes.",
+        }));
+      }
+    } finally {
+      if (activeUserId.current === uid) setBookmarkBusyId(null);
+    }
+  }
+
   async function handleAuthSubmit() {
     if (!auth) return;
     setAuthBusy(true);
@@ -716,8 +868,16 @@ export default function App() {
             user={user}
             accountReady={accountReady}
             busy={busyQuizId === item.quiz.id}
+            likeBusy={likeBusyId === item.quiz.id}
+            bookmarkBusy={bookmarkBusyId === item.quiz.id}
+            likeActionDisabled={Boolean(likeBusyId)}
+            bookmarkActionDisabled={Boolean(bookmarkBusyId)}
             onSubmit={(optionId) => void submitAnswer(item, optionId)}
+            onToggleLike={() => void toggleLike(item)}
+            onToggleBookmark={() => void toggleBookmark(item)}
             error={quizErrors[item.quiz.id] ?? ""}
+            likeError={likeErrors[item.quiz.id] ?? ""}
+            bookmarkError={bookmarkErrors[item.quiz.id] ?? ""}
           />
         )}
         refreshControl={
