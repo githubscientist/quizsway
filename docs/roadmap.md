@@ -90,13 +90,13 @@ configure a production cloud deployment.
 - [~] Reporting/blocking has API and learner UI support, and a moderator report
   queue can resolve reports/remove comments. Audit history, assignment,
   appeals, broader moderation actions, and staffed operations remain.
-- [~] The mobile app fetches the shared answer-safe quiz feed with refresh,
-  pagination, and loading/error/empty states. It supports persistent
+- [~] The mobile app fetches the shared answer-safe quiz feed with
+  refresh, pagination, and loading/error/empty states. It supports persistent
   email/password sign-in, account bootstrap, saved first-answer submission,
   explanation display, restored attempts, likes, and private bookmarks.
-  Spoiler-safe comment reading, guideline-gated idempotent creation, and
-  one-level replies are also implemented. Moderation controls, follows, and other
-  social features remain pending.
+  Spoiler-safe comment reading, guideline-gated idempotent creation, one-level
+  replies, and quiz/comment reporting are also implemented.
+  Moderation controls, follows, and other social features remain pending.
 - [ ] No production hosting, recurring database backup/PITR, public launch,
   account deletion/export workflow, full editorial CMS, or release approval
   has been completed.

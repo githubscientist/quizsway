@@ -42,6 +42,10 @@ type CommentPage =
 type QuizComment = CommentPage["items"][number];
 type Guidelines =
   ApiPaths["/v1/community-guidelines"]["get"]["responses"][200]["content"]["application/json"];
+type ReportCreate =
+  ApiPaths["/v1/reports"]["post"]["requestBody"]["content"]["application/json"];
+type ReportReason = ReportCreate["reason"];
+type ReportTarget = "QUIZ" | "COMMENT";
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL?.replace(/\/+$/, "");
 const FIREBASE_CONFIG = {
@@ -577,6 +581,73 @@ const styles = StyleSheet.create({
       borderColor: "#e5e6dc",
       borderRadius: 9,
     },
+    report: {
+      marginTop: 4,
+    },
+    reportToggle: {
+      minHeight: 34,
+      alignSelf: "flex-start",
+      justifyContent: "center",
+      paddingHorizontal: 2,
+    },
+    reportForm: {
+      gap: 9,
+      marginTop: 4,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: "#e5e6dc",
+      borderRadius: 11,
+      backgroundColor: "#fbfcf7",
+    },
+    reportReasons: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 6,
+    },
+    reportReason: {
+      minHeight: 34,
+      justifyContent: "center",
+      paddingHorizontal: 10,
+      borderWidth: 1,
+      borderColor: "#e5e6dc",
+      borderRadius: 9,
+      backgroundColor: "#ffffff",
+    },
+    reportReasonSelected: {
+      borderColor: "#c5d66e",
+      backgroundColor: "#f3f8dc",
+    },
+    reportReasonText: {
+      color: "#42463d",
+      fontSize: 10,
+      fontWeight: "700",
+    },
+    reportDetails: {
+      minHeight: 64,
+      padding: 10,
+      borderWidth: 1,
+      borderColor: "#dfe1d4",
+      borderRadius: 9,
+      color: "#222820",
+      fontSize: 11,
+      lineHeight: 16,
+      textAlignVertical: "top",
+      backgroundColor: "#ffffff",
+    },
+    reportSubmit: {
+      minHeight: 40,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 13,
+      borderRadius: 9,
+      backgroundColor: "#d8ee73",
+    },
+    reportNotice: {
+      paddingVertical: 6,
+      color: "#59632c",
+      fontSize: 11,
+      lineHeight: 16,
+    },
     author: {
       color: "#777b70",
       fontSize: 11,
@@ -758,6 +829,14 @@ function QuizCard({
       {!user ? <Text style={styles.emptyHint}>Sign in to like or save this quiz.</Text> : null}
       {likeError ? <Text style={styles.cardError}>{likeError}</Text> : null}
       {bookmarkError ? <Text style={styles.cardError}>{bookmarkError}</Text> : null}
+      {user && accountReady ? (
+        <ReportControl
+          key={`QUIZ:${item.quiz.id}:${user.uid}`}
+          targetType="QUIZ"
+          targetId={item.quiz.id}
+          user={user}
+        />
+      ) : null}
       <View style={styles.cardFooter}>
         <Text style={styles.author}>{item.quiz.authorLabel ?? "Social Quiz"}</Text>
         <Text style={styles.engagement}>{item.likeCount} likes</Text>
@@ -768,6 +847,151 @@ function QuizCard({
         user={user}
         accountReady={accountReady}
       />
+    </View>
+  );
+}
+
+function ReportControl({
+  targetType,
+  targetId,
+  user,
+}: {
+  targetType: ReportTarget;
+  targetId: string;
+  user: User;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [reason, setReason] = useState<ReportReason>("OTHER");
+  const [details, setDetails] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const activeUserId = useRef(user.uid);
+  const mounted = useRef(false);
+  const reasons: { value: ReportReason; label: string }[] = [
+    { value: "ABUSE", label: "Abuse" },
+    { value: "SPAM", label: "Spam" },
+    { value: "PRIVACY", label: "Privacy" },
+    { value: "MISLEADING", label: "Misleading" },
+    { value: "OTHER", label: "Other" },
+  ];
+
+  useEffect(() => {
+    activeUserId.current = user.uid;
+  }, [user.uid]);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  async function submitReport() {
+    if (!API_BASE_URL || busy || submitted) return;
+    const uid = user.uid;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const token = await user.getIdToken();
+      const body: ReportCreate = {
+        targetType,
+        targetId,
+        reason,
+        ...(details.trim() ? { details: details.trim() } : {}),
+      };
+      const response = await fetch(`${API_BASE_URL}/reports`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        if (response.status === 429) {
+          throw new Error("Report limit reached. Please wait before submitting another report.");
+        }
+        throw new Error("Could not submit the report. Please retry.");
+      }
+      if (!mounted.current || activeUserId.current !== uid) return;
+      setSubmitted(true);
+      setExpanded(false);
+      setNotice("Report received. Thank you for helping keep the community safe.");
+    } catch (caught) {
+      if (mounted.current && activeUserId.current === uid) {
+        setError(caught instanceof Error ? caught.message : "Could not submit the report.");
+      }
+    } finally {
+      if (mounted.current && activeUserId.current === uid) setBusy(false);
+    }
+  }
+
+  return (
+    <View style={styles.report}>
+      {submitted ? (
+        <Text style={styles.reportNotice} accessibilityLiveRegion="polite">{notice}</Text>
+      ) : (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded }}
+            onPress={() => {
+              setError("");
+              setExpanded((value) => !value);
+            }}
+            style={styles.reportToggle}
+          >
+            <Text style={styles.secondaryText}>
+              {expanded ? "Cancel report" : `Report ${targetType === "QUIZ" ? "quiz" : "comment"}`}
+            </Text>
+          </Pressable>
+          {expanded ? (
+            <View style={styles.reportForm}>
+              <Text style={styles.commentLabel}>Why are you reporting this?</Text>
+              <View style={styles.reportReasons}>
+                {reasons.map((item) => (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: reason === item.value }}
+                    key={item.value}
+                    onPress={() => setReason(item.value)}
+                    style={[
+                      styles.reportReason,
+                      reason === item.value ? styles.reportReasonSelected : null,
+                    ]}
+                  >
+                    <Text style={styles.reportReasonText}>{item.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <TextInput
+                accessibilityLabel="Optional report details"
+                maxLength={1000}
+                multiline
+                onChangeText={setDetails}
+                placeholder="Optional details"
+                placeholderTextColor="#777b70"
+                style={styles.reportDetails}
+                value={details}
+              />
+              {error ? <Text style={styles.cardError}>{error}</Text> : null}
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => void submitReport()}
+                style={[styles.reportSubmit, busy ? styles.disabledButton : null]}
+              >
+                <Text style={styles.retryText}>{busy ? "Sending..." : "Submit report"}</Text>
+              </Pressable>
+            </View>
+          ) : notice ? (
+            <Text style={styles.reportNotice} accessibilityLiveRegion="polite">{notice}</Text>
+          ) : null}
+        </>
+      )}
     </View>
   );
 }
@@ -1199,6 +1423,14 @@ function QuizDiscussion({
                     >
                       <Text style={styles.secondaryText}>Reply</Text>
                     </Pressable>
+                  ) : null}
+                  {comment.status === "VISIBLE" ? (
+                    <ReportControl
+                      key={`COMMENT:${comment.id}:${user.uid}`}
+                      targetType="COMMENT"
+                      targetId={String(comment.id)}
+                      user={user}
+                    />
                   ) : null}
                 </View>
               ))}
