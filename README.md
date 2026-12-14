@@ -16,8 +16,9 @@ of completed work, remaining milestones, and acceptance tests.
 
 The web preview supports sign-in, sign-out, a database-backed sample-question
 feed, saved first attempts, and a private first-attempt summary. The mobile
-app now loads the answer-safe public quiz feed with refresh and pagination;
-mobile sign-in and answer submission remain pending. The exam catalogue and
+app loads the answer-safe public quiz feed with refresh and pagination and now
+supports email/password sign-in, account bootstrap, durable first-answer
+submission, and explanation/restored-result display. The exam catalogue and
 private follow/unfollow goals have been started, with two selected pilot tracks.
 The current local database has reviewed TNPSC Group IV 2027 and UGC NET December
 2026 English cycles; the TNPSC examination date is tentative.
@@ -104,6 +105,12 @@ base URL before starting Expo. Use `http://localhost:8000/v1` for the iOS
 simulator, `http://10.0.2.2:8000/v1` for the Android emulator, or the
 development computer's LAN IP for a physical device. This public URL is not a
 secret.
+
+Set the matching public Firebase Web settings as `EXPO_PUBLIC_FIREBASE_*`
+variables in `apps/mobile/.env.local`. For the local emulator, also set
+`EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` to `localhost` on iOS,
+`10.0.2.2` on Android emulators, or the development computer's LAN IP for
+physical devices. Firebase client settings are not secrets.
 
 Compose defaults to the Firebase Auth emulator. If the web app uses a real
 Firebase project instead, run the API without `FIREBASE_AUTH_EMULATOR_HOST`

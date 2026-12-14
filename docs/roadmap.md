@@ -91,8 +91,9 @@ configure a production cloud deployment.
   queue can resolve reports/remove comments. Audit history, assignment,
   appeals, broader moderation actions, and staffed operations remain.
 - [~] The mobile app fetches the shared answer-safe quiz feed with refresh,
-  pagination, and loading/error/empty states. It cannot yet sign in, submit
-  answers, or use social features.
+  pagination, and loading/error/empty states. It supports persistent
+  email/password sign-in, account bootstrap, saved first-answer submission,
+  explanation display, and restored attempts. Social features remain pending.
 - [ ] No production hosting, recurring database backup/PITR, public launch,
   account deletion/export workflow, full editorial CMS, or release approval
   has been completed.
