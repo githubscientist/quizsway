@@ -94,7 +94,9 @@ configure a production cloud deployment.
   pagination, and loading/error/empty states. It supports persistent
   email/password sign-in, account bootstrap, saved first-answer submission,
   explanation display, restored attempts, likes, and private bookmarks.
-  Discussions, follows, and other social features remain pending.
+  Spoiler-safe comment reading and guideline-gated, idempotent comment creation
+  are also implemented. Replies, moderation controls, follows, and other
+  social features remain pending.
 - [ ] No production hosting, recurring database backup/PITR, public launch,
   account deletion/export workflow, full editorial CMS, or release approval
   has been completed.

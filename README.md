@@ -19,7 +19,8 @@ feed, saved first attempts, and a private first-attempt summary. The mobile
 app loads the answer-safe public quiz feed with refresh and pagination and now
 supports email/password sign-in, account bootstrap, durable first-answer
 submission, explanation/restored-result display, and account-scoped quiz likes
-and bookmarks. The exam catalogue and
+bookmarks, and spoiler-safe discussions with guideline acceptance and retry-safe
+comment posting. The exam catalogue and
 private follow/unfollow goals have been started, with two selected pilot tracks.
 The current local database has reviewed TNPSC Group IV 2027 and UGC NET December
 2026 English cycles; the TNPSC examination date is tentative.

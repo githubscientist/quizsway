@@ -37,6 +37,11 @@ type LikeResponse =
   ApiPaths["/v1/quizzes/{quiz_id}/like"]["put"]["responses"][200]["content"]["application/json"];
 type BookmarkResponse =
   ApiPaths["/v1/quizzes/{quiz_id}/bookmark"]["put"]["responses"][200]["content"]["application/json"];
+type CommentPage =
+  ApiPaths["/v1/quizzes/{quiz_id}/comments"]["get"]["responses"][200]["content"]["application/json"];
+type QuizComment = CommentPage["items"][number];
+type Guidelines =
+  ApiPaths["/v1/community-guidelines"]["get"]["responses"][200]["content"]["application/json"];
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL?.replace(/\/+$/, "");
 const FIREBASE_CONFIG = {
@@ -104,6 +109,42 @@ async function fetchFeedPage(
   }
 
   return await response.json() as FeedResponse;
+}
+
+async function prepareCommentRetry(userId: string, quizId: string, body: string) {
+  const storageKey = `quizsway:pending-comment:${userId}:${quizId}`;
+  const fingerprint = async (key: string) => Crypto.digestStringAsync(
+    Crypto.CryptoDigestAlgorithm.SHA256,
+    JSON.stringify([key, quizId, null, body]),
+  );
+  const saved = await AsyncStorage.getItem(storageKey);
+  if (saved !== null) {
+    let pending: unknown;
+    try {
+      pending = JSON.parse(saved);
+    } catch {
+      throw new Error("The saved comment retry could not be read.");
+    }
+    if (
+      typeof pending !== "object" || pending === null
+      || !("key" in pending) || typeof pending.key !== "string"
+      || !("fingerprint" in pending) || typeof pending.fingerprint !== "string"
+    ) {
+      throw new Error("The saved comment retry could not be read.");
+    }
+    if (pending.fingerprint !== await fingerprint(pending.key)) {
+      throw new Error(
+        "An earlier comment may already have posted. Retry its original text before posting another.",
+      );
+    }
+    return { key: pending.key, storageKey };
+  }
+  const key = Crypto.randomUUID();
+  await AsyncStorage.setItem(storageKey, JSON.stringify({
+    key,
+    fingerprint: await fingerprint(key),
+  }));
+  return { key, storageKey };
 }
 
 const styles = StyleSheet.create({
@@ -405,6 +446,122 @@ const styles = StyleSheet.create({
     actionTextSelected: {
       color: "#35401c",
     },
+    discussion: {
+      marginTop: 12,
+      borderTopWidth: 1,
+      borderTopColor: "#e5e6dc",
+    },
+    discussionToggle: {
+      minHeight: 44,
+      justifyContent: "center",
+    },
+    discussionToggleText: {
+      color: "#59632c",
+      fontSize: 12,
+      fontWeight: "700",
+    },
+    discussionContent: {
+      gap: 10,
+      paddingBottom: 4,
+    },
+    discussionLoading: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      paddingVertical: 10,
+    },
+    guidelinesBox: {
+      gap: 8,
+      padding: 12,
+      borderRadius: 10,
+      backgroundColor: "#f5f6ef",
+    },
+    guidelinesTitle: {
+      color: "#222820",
+      fontSize: 13,
+      fontWeight: "700",
+    },
+    guidelineItem: {
+      color: "#42463d",
+      fontSize: 11,
+      lineHeight: 17,
+    },
+    commentForm: {
+      gap: 8,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: "#e5e6dc",
+      borderRadius: 12,
+      backgroundColor: "#fbfcf7",
+    },
+    commentLabel: {
+      color: "#222820",
+      fontSize: 12,
+      fontWeight: "700",
+    },
+    commentInput: {
+      minHeight: 82,
+      padding: 10,
+      borderWidth: 1,
+      borderColor: "#dfe1d4",
+      borderRadius: 9,
+      color: "#222820",
+      fontSize: 12,
+      lineHeight: 18,
+      textAlignVertical: "top",
+      backgroundColor: "#ffffff",
+    },
+    commentFormFooter: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+    },
+    characterCount: {
+      color: "#777b70",
+      fontSize: 10,
+    },
+    postButton: {
+      minHeight: 40,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 13,
+      borderRadius: 9,
+      backgroundColor: "#d8ee73",
+    },
+    noticeText: {
+      color: "#59632c",
+      fontSize: 11,
+      lineHeight: 16,
+    },
+    comment: {
+      gap: 4,
+      padding: 11,
+      borderRadius: 10,
+      backgroundColor: "#f5f6ef",
+    },
+    commentReply: {
+      marginLeft: 16,
+    },
+    commentAuthor: {
+      color: "#59632c",
+      fontSize: 11,
+      fontWeight: "700",
+    },
+    commentBody: {
+      color: "#42463d",
+      fontSize: 12,
+      lineHeight: 18,
+    },
+    loadCommentsButton: {
+      minHeight: 40,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1,
+      borderColor: "#e5e6dc",
+      borderRadius: 9,
+    },
     author: {
       color: "#777b70",
       fontSize: 11,
@@ -588,10 +745,433 @@ function QuizCard({
       {bookmarkError ? <Text style={styles.cardError}>{bookmarkError}</Text> : null}
       <View style={styles.cardFooter}>
         <Text style={styles.author}>{item.quiz.authorLabel ?? "Social Quiz"}</Text>
-        <Text style={styles.engagement}>
-          {item.likeCount} likes · {item.commentCount} comments
-        </Text>
+        <Text style={styles.engagement}>{item.likeCount} likes</Text>
       </View>
+      <QuizDiscussion
+        key={`${item.quiz.id}:${user?.uid ?? "guest"}`}
+        item={item}
+        user={user}
+        accountReady={accountReady}
+      />
+    </View>
+  );
+}
+
+function QuizDiscussion({
+  item,
+  user,
+  accountReady,
+}: {
+  item: FeedItem;
+  user: User | null;
+  accountReady: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [comments, setComments] = useState<QuizComment[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [countOverride, setCountOverride] = useState<{ base: number; value: number } | null>(null);
+  const count = countOverride?.base === item.commentCount
+    ? countOverride.value
+    : item.commentCount;
+  const [commentsLoaded, setCommentsLoaded] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [commentsError, setCommentsError] = useState("");
+  const [commentsRetry, setCommentsRetry] = useState(0);
+  const [guidelines, setGuidelines] = useState<Guidelines | null>(null);
+  const [guidelinesAccepted, setGuidelinesAccepted] = useState<boolean | null>(null);
+  const [guidelinesError, setGuidelinesError] = useState("");
+  const [guidelinesRetry, setGuidelinesRetry] = useState(0);
+  const [acceptingGuidelines, setAcceptingGuidelines] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [posting, setPosting] = useState(false);
+  const [postError, setPostError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [canDiscardRetry, setCanDiscardRetry] = useState(false);
+  const activeUserId = useRef<string | null>(user?.uid ?? null);
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    activeUserId.current = user?.uid ?? null;
+  }, [user?.uid]);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!expanded || !user || !accountReady || !item.attempt || !API_BASE_URL) return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const token = await user.getIdToken();
+        const params = new URLSearchParams({ limit: "20" });
+        const response = await fetch(
+          `${API_BASE_URL}/quizzes/${item.quiz.id}/comments?${params}`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: controller.signal,
+            cache: "no-store",
+          },
+        );
+        if (!response.ok) throw new Error("Could not load comments. Please retry.");
+        const page = await response.json() as CommentPage;
+        if (!controller.signal.aborted) {
+          setComments(page.items);
+          setNextCursor(page.nextCursor);
+        }
+      } catch (caught) {
+        if (!controller.signal.aborted) {
+          setCommentsError(caught instanceof Error ? caught.message : "Could not load comments.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setCommentsLoaded(true);
+      }
+    })();
+    return () => controller.abort();
+  }, [expanded, user, accountReady, item.attempt, item.quiz.id, commentsRetry]);
+
+  useEffect(() => {
+    if (!expanded || !user || !accountReady || !item.attempt || !API_BASE_URL) return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const token = await user.getIdToken();
+        const headers = { Authorization: `Bearer ${token}` };
+        const acceptanceResponse = await fetch(`${API_BASE_URL}/me/community-guidelines`, {
+          headers,
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        if (!acceptanceResponse.ok) {
+          throw new Error("Could not check community guidelines. Please retry.");
+        }
+        const acceptance = await acceptanceResponse.json() as { accepted: boolean };
+        if (controller.signal.aborted) return;
+        setGuidelinesAccepted(acceptance.accepted);
+        if (!acceptance.accepted) {
+          const response = await fetch(`${API_BASE_URL}/community-guidelines`, {
+            signal: controller.signal,
+            cache: "no-store",
+          });
+          if (!response.ok) throw new Error("Could not load community guidelines.");
+          const data = await response.json() as Guidelines;
+          if (!controller.signal.aborted) setGuidelines(data);
+        }
+      } catch (caught) {
+        if (!controller.signal.aborted) {
+          setGuidelinesError(
+            caught instanceof Error ? caught.message : "Could not load community guidelines.",
+          );
+        }
+      }
+    })();
+    return () => controller.abort();
+  }, [expanded, user, accountReady, item.attempt, guidelinesRetry]);
+
+  async function loadMoreComments() {
+    if (!user || !nextCursor || loadingMore || !API_BASE_URL) return;
+    const uid = user.uid;
+    setLoadingMore(true);
+    setCommentsError("");
+    try {
+      const token = await user.getIdToken();
+      const params = new URLSearchParams({ limit: "20", cursor: nextCursor });
+      const response = await fetch(
+        `${API_BASE_URL}/quizzes/${item.quiz.id}/comments?${params}`,
+        { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" },
+      );
+      if (!response.ok) throw new Error("Could not load more comments. Please retry.");
+      const page = await response.json() as CommentPage;
+      if (!mounted.current || activeUserId.current !== uid) return;
+      setComments((previous) => [...previous, ...page.items]);
+      setNextCursor(page.nextCursor);
+    } catch (caught) {
+      if (mounted.current && activeUserId.current === uid) {
+        setCommentsError(caught instanceof Error ? caught.message : "Could not load more comments.");
+      }
+    } finally {
+      if (mounted.current && activeUserId.current === uid) setLoadingMore(false);
+    }
+  }
+
+  async function acceptGuidelines() {
+    if (!user || !accountReady || !API_BASE_URL || acceptingGuidelines) return;
+    const uid = user.uid;
+    setAcceptingGuidelines(true);
+    setGuidelinesError("");
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`${API_BASE_URL}/me/community-guidelines/accept`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error("Could not accept guidelines. Please retry.");
+      if (!mounted.current || activeUserId.current !== uid) return;
+      setGuidelinesAccepted(true);
+      setNotice("Guidelines accepted. You can now join the discussion.");
+    } catch (caught) {
+      if (mounted.current && activeUserId.current === uid) {
+        setGuidelinesError(
+          caught instanceof Error ? caught.message : "Could not accept guidelines.",
+        );
+      }
+    } finally {
+      if (mounted.current && activeUserId.current === uid) setAcceptingGuidelines(false);
+    }
+  }
+
+  async function postComment() {
+    if (
+      !user || !accountReady || !item.attempt || !guidelinesAccepted || !API_BASE_URL
+      || posting || !draft.trim()
+    ) return;
+    const uid = user.uid;
+    const body = draft.trim();
+    setPosting(true);
+    setPostError("");
+    setNotice("");
+    try {
+      const { key, storageKey } = await prepareCommentRetry(uid, item.quiz.id, body);
+      const token = await user.getIdToken();
+      const response = await fetch(`${API_BASE_URL}/quizzes/${item.quiz.id}/comments`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ body, idempotencyKey: key }),
+      });
+      if (!response.ok) {
+        if (response.status === 409) {
+          setCanDiscardRetry(true);
+          throw new Error("This retry conflicts with an earlier request. Close and reopen the discussion to check whether the comment posted.");
+        }
+        if (response.status === 429) {
+          throw new Error("Comment limit reached. Please wait before posting again.");
+        }
+        throw new Error("Could not post your comment. Retry with the same text.");
+      }
+      const created = response.status === 201;
+      const comment = await response.json() as QuizComment;
+      if (!mounted.current || activeUserId.current !== uid) return;
+      setDraft("");
+      setComments((previous) => previous.some((existing) => existing.id === comment.id)
+        ? previous
+        : [...previous, comment]);
+      if (created) {
+        setCountOverride((previous) => ({
+          base: item.commentCount,
+          value: (previous?.base === item.commentCount ? previous.value : item.commentCount) + 1,
+        }));
+      }
+      setNotice(created ? "Comment posted." : "Your comment was already posted.");
+      try {
+        await AsyncStorage.removeItem(storageKey);
+        if (mounted.current && activeUserId.current === uid) setCanDiscardRetry(false);
+      } catch {
+        if (mounted.current && activeUserId.current === uid) {
+          setDraft(body);
+          setCanDiscardRetry(true);
+          setPostError("Comment posted, but its retry record could not be cleared. Retry the same text before posting another.");
+        }
+      }
+    } catch (caught) {
+      if (mounted.current && activeUserId.current === uid) {
+        if (
+          caught instanceof Error
+          && (
+            caught.message.includes("An earlier comment may already have posted")
+            || caught.message.includes("saved comment retry could not be read")
+          )
+        ) setCanDiscardRetry(true);
+        setPostError(caught instanceof Error ? caught.message : "Could not post your comment.");
+      }
+    } finally {
+      if (mounted.current && activeUserId.current === uid) setPosting(false);
+    }
+  }
+
+  async function discardCommentRetry() {
+    if (!user || !API_BASE_URL) return;
+    const uid = user.uid;
+    try {
+      await AsyncStorage.removeItem(`quizsway:pending-comment:${uid}:${item.quiz.id}`);
+      if (!mounted.current || activeUserId.current !== uid) return;
+      setCanDiscardRetry(false);
+      setPostError("");
+      setNotice("Retry discarded. Check the discussion before posting again.");
+    } catch {
+      if (mounted.current && activeUserId.current === uid) {
+        setPostError("Could not discard the saved comment retry.");
+      }
+    }
+  }
+
+  return (
+    <View style={styles.discussion}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        onPress={() => {
+          const next = !expanded;
+          if (next) {
+            setCommentsError("");
+            setGuidelinesError("");
+          }
+          setExpanded(next);
+        }}
+        style={styles.discussionToggle}
+      >
+        <Text style={styles.discussionToggleText}>
+          {expanded ? "Hide discussion" : "Discussion"} · {count}
+        </Text>
+      </Pressable>
+      {expanded ? (
+        <View style={styles.discussionContent}>
+          {!user ? (
+            <Text style={styles.emptyHint}>
+              Sign in and answer this quiz to unlock the discussion.
+            </Text>
+          ) : !item.attempt ? (
+            <Text style={styles.emptyHint}>
+              Answer this quiz to unlock comment text and replies.
+            </Text>
+          ) : !accountReady ? (
+            <Text style={styles.emptyHint}>Loading your learner profile before discussion...</Text>
+          ) : (
+            <>
+              {guidelinesError ? (
+                <View>
+                  <Text style={styles.cardError} accessibilityLiveRegion="polite">
+                    {guidelinesError}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setGuidelinesError("");
+                      setGuidelinesRetry((value) => value + 1);
+                    }}
+                  >
+                    <Text style={styles.secondaryText}>Retry guidelines</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              {guidelinesAccepted === null && !guidelinesError ? (
+                <Text style={styles.emptyHint}>Checking community guidelines...</Text>
+              ) : null}
+              {guidelinesAccepted === false && guidelines ? (
+                <View style={styles.guidelinesBox}>
+                  <Text style={styles.guidelinesTitle}>Community guidelines</Text>
+                  {guidelines.guidelines.map((guideline) => (
+                    <Text key={guideline} style={styles.guidelineItem}>• {guideline}</Text>
+                  ))}
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={acceptingGuidelines}
+                    onPress={() => void acceptGuidelines()}
+                    style={styles.primaryButton}
+                  >
+                    <Text style={styles.retryText}>
+                      {acceptingGuidelines ? "Saving..." : "Accept guidelines"}
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              {guidelinesAccepted ? (
+                <View style={styles.commentForm}>
+                  <Text style={styles.commentLabel}>Your comment</Text>
+                  <TextInput
+                    accessibilityLabel="Your comment"
+                    editable={!posting}
+                    maxLength={1000}
+                    multiline
+                    onChangeText={setDraft}
+                    placeholder="Share a helpful explanation or question..."
+                    placeholderTextColor="#777b70"
+                    style={styles.commentInput}
+                    value={draft}
+                  />
+                  <View style={styles.commentFormFooter}>
+                    <Text style={styles.characterCount}>{draft.length}/1000</Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={posting || !draft.trim()}
+                      onPress={() => void postComment()}
+                      style={[styles.postButton, posting || !draft.trim() ? styles.disabledButton : null]}
+                    >
+                      <Text style={styles.retryText}>{posting ? "Posting..." : "Post comment"}</Text>
+                    </Pressable>
+                  </View>
+                  {postError ? <Text style={styles.cardError}>{postError}</Text> : null}
+                  {canDiscardRetry ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => void discardCommentRetry()}
+                    >
+                      <Text style={styles.secondaryText}>
+                        I checked the discussion — discard retry
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                  {notice ? <Text style={styles.noticeText}>{notice}</Text> : null}
+                </View>
+              ) : null}
+              {expanded && !commentsLoaded ? (
+                <View style={styles.discussionLoading}>
+                  <ActivityIndicator size="small" color="#59632c" />
+                  <Text style={styles.stateText}>Loading comments...</Text>
+                </View>
+              ) : null}
+              {commentsError ? (
+                <View>
+                  <Text style={styles.cardError} accessibilityLiveRegion="polite">
+                    {commentsError}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setCommentsError("");
+                      setCommentsLoaded(false);
+                      setCommentsRetry((value) => value + 1);
+                    }}
+                  >
+                    <Text style={styles.secondaryText}>Retry comments</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              {commentsLoaded && !commentsError && comments.length === 0 ? (
+                <Text style={styles.emptyHint}>No comments yet. Be the first to contribute.</Text>
+              ) : null}
+              {comments.map((comment) => (
+                <View
+                  key={comment.id}
+                  style={[styles.comment, comment.parentId !== null ? styles.commentReply : null]}
+                >
+                  <Text style={styles.commentAuthor}>{comment.authorLabel}</Text>
+                  <Text style={styles.commentBody}>
+                    {comment.body ?? "This comment is unavailable."}
+                  </Text>
+                </View>
+              ))}
+              {nextCursor ? (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={loadingMore}
+                  onPress={() => void loadMoreComments()}
+                  style={styles.loadCommentsButton}
+                >
+                  <Text style={styles.secondaryText}>
+                    {loadingMore ? "Loading..." : "Load more comments"}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </>
+          )}
+        </View>
+      ) : null}
     </View>
   );
 }
